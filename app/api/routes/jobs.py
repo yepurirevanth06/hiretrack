@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
+from app.ai.embeddings import Embedder, get_embedder
 from app.api.deps import CurrentRecruiter, DbSession, OptionalUser
 from app.api.responses import AUTH_ERRORS, error
 from app.models import Job
 from app.models.enums import JobStatus
-from app.schemas.job import JobCloseResult, JobPage, JobRead
+from app.schemas.job import JobCloseResult, JobPage, JobRead, JobSearchHit
 from app.services.job_service import JobService
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -41,6 +42,20 @@ def list_jobs(
     )
 
 
+@router.get("/search", response_model=list[JobSearchHit])
+def search_jobs(
+    db: DbSession,
+    embedder: Annotated[Embedder, Depends(get_embedder)],
+    q: Annotated[str, Query(min_length=2, max_length=500, description="What you're looking for")],
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> list[JobSearchHit]:
+    """Search open jobs by meaning, not just keywords: "python backend" also
+    finds a "FastAPI Engineer" posting."""
+    hits = JobService(db, embedder).search(q, limit=limit)
+    return [JobSearchHit(job=JobRead.model_validate(job), score=score) for job, score in hits]
+
+
+# Declared after /search: otherwise "search" would be read as a {job_id}.
 @router.get("/{job_id}", response_model=JobRead, responses=error(404, "Job not found"))
 def get_job(job_id: int, db: DbSession, viewer: OptionalUser) -> Job:
     return JobService(db).get(job_id, viewer)

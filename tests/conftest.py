@@ -10,6 +10,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 import app.models
+from app.ai.embeddings import FakeEmbedder, get_embedder
 from app.core import security
 from app.core.config import settings
 from app.core.security import create_access_token
@@ -70,6 +71,8 @@ def client(db: Session) -> Iterator[TestClient]:
             db.info[BYPASS_KEY] = True
 
     app.dependency_overrides[get_db] = override_get_db
+    # Never download the real embedding model in tests.
+    app.dependency_overrides[get_embedder] = FakeEmbedder
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

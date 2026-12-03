@@ -1,5 +1,8 @@
-from fastapi import APIRouter, status
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, status
+
+from app.ai.embeddings import Embedder, get_embedder
 from app.api.deps import CurrentRecruiter, DbSession
 from app.api.responses import AUTH_ERRORS, error
 from app.models import Company, Job
@@ -23,6 +26,10 @@ def get_company(company_id: int, db: DbSession) -> Company:
     responses={**AUTH_ERRORS, **error(404, "Company not found")},
 )
 def create_job(
-    company_id: int, data: JobCreate, db: DbSession, user: CurrentRecruiter
+    company_id: int,
+    data: JobCreate,
+    db: DbSession,
+    user: CurrentRecruiter,
+    embedder: Annotated[Embedder, Depends(get_embedder)],
 ) -> Job:
-    return JobService(db).create(company_id, data, user)
+    return JobService(db, embedder).create(company_id, data, user)

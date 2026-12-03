@@ -1,7 +1,10 @@
 \timing on
 BEGIN;
 
-TRUNCATE applications, resumes, candidates, jobs, companies RESTART IDENTITY;
+-- Every table that points at these rows has to be emptied too (users came in
+-- Stage 2, audit_events, refresh_tokens and resume_profiles after it).
+TRUNCATE audit_events, refresh_tokens, resume_profiles, users,
+    applications, resumes, candidates, jobs, companies RESTART IDENTITY;
 
 INSERT INTO companies (name, slug)
 SELECT 'Company ' || i, 'company-' || i
