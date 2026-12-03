@@ -44,3 +44,6 @@ STATEMENTS = [
 
 for statement in STATEMENTS:
     event.listen(Base.metadata, "after_create", DDL(statement))
+
+# pgvector must exist before the jobs table (its embedding column) is created.
+event.listen(Base.metadata, "before_create", DDL("CREATE EXTENSION IF NOT EXISTS vector"))

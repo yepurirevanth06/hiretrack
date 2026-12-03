@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 
+from app.ai.embeddings import Embedder, job_text
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.pagination import decode_cursor, encode_cursor
 from app.models import Job, User
@@ -13,8 +14,9 @@ from app.services.access import can_view_job, is_company_recruiter
 
 
 class JobService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, embedder: Embedder | None = None) -> None:
         self.db = db
+        self.embedder = embedder
         self.jobs = JobRepository(db)
         self.companies = CompanyRepository(db)
 
@@ -25,10 +27,25 @@ class JobService:
             raise ForbiddenError("You can only post jobs for your own company")
 
         job = Job(company_id=company_id, **data.model_dump())
+        if self.embedder is not None:
+            # Local model, a few milliseconds: fine to do inline. (A slow or
+            # remote model would belong in a background job, see Stage 5.)
+            [job.embedding] = self.embedder.embed_documents(
+                [job_text(data.title, data.location, data.description)]
+            )
         self.jobs.add(job)
         self.db.commit()
         self.db.refresh(job)
         return job
+
+    def search(self, query: str, *, limit: int) -> list[tuple[Job, float]]:
+        """Semantic search over open jobs. Returns (job, similarity 0..1)."""
+        assert self.embedder is not None
+        vector = self.embedder.embed_query(query)
+        hits = self.jobs.search_similar(vector, limit=limit)
+        # Cosine distance runs 0..2; turn it into a similarity score where
+        # 1.0 means "same meaning", which is easier to read in the API.
+        return [(job, round(1 - distance, 4)) for job, distance in hits]
 
     def get(self, job_id: int, viewer: User | None) -> Job:
         job = self.jobs.get(job_id)

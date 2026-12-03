@@ -36,3 +36,8 @@ class JobPage(BaseModel):
 class JobCloseResult(BaseModel):
     job: JobRead
     rejected_applications: int
+
+
+class JobSearchHit(BaseModel):
+    job: JobRead
+    score: float  # cosine similarity: 1.0 = same meaning, around 0 = unrelated

@@ -24,5 +24,9 @@ class Settings(BaseSettings):
     llm_model: str = "claude-haiku-5-5"
     llm_timeout_seconds: float = 30.0
 
+    # Embeddings run locally with fastembed. "fake" skips the model download.
+    embedding_provider: Literal["fastembed", "fake"] = "fastembed"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+
 
 settings = Settings()
