@@ -2,7 +2,9 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.ai.embeddings import Embedder
 from app.ai.llm import LLMClient
+from app.ai.matching import profile_text
 from app.ai.resume_parser import (
     PROMPT_VERSION,
     SYSTEM_PROMPT,
@@ -20,9 +22,15 @@ from app.repositories.resume_repository import ResumeRepository
 
 
 class ResumeAIService:
-    def __init__(self, db: Session, llm: LLMClient | None = None) -> None:
+    def __init__(
+        self,
+        db: Session,
+        llm: LLMClient | None = None,
+        embedder: Embedder | None = None,
+    ) -> None:
         self.db = db
         self.llm = llm
+        self.embedder = embedder
         self.resumes = ResumeRepository(db)
         self.profiles = ResumeProfileRepository(db)
         self.audit = AuditRepository(db)
@@ -92,6 +100,11 @@ class ResumeAIService:
         *,
         from_cache: bool,
     ) -> ResumeProfile:
+        if self.embedder is not None:
+            # Local and fast, so done right away: matching needs it (Day 14).
+            [values["embedding"]] = self.embedder.embed_documents(
+                [profile_text(values["data"])]
+            )
         profile = self.profiles.get_for_resume(resume_id)
         if profile is None:
             profile = self.profiles.add(

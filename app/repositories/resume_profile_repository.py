@@ -1,5 +1,5 @@
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from app.models import ResumeProfile
 
@@ -30,3 +30,14 @@ class ResumeProfileRepository:
         self.db.add(profile)
         self.db.flush()
         return profile
+
+    def get_for_resumes(self, resume_ids: list[int]) -> dict[int, ResumeProfile]:
+        """Profiles for many resumes in one query (no N+1), embeddings included."""
+        if not resume_ids:
+            return {}
+        query = (
+            select(ResumeProfile)
+            .where(ResumeProfile.resume_id.in_(resume_ids))
+            .options(undefer(ResumeProfile.embedding))
+        )
+        return {profile.resume_id: profile for profile in self.db.scalars(query)}

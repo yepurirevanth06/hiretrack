@@ -1,9 +1,11 @@
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.ai.embeddings import EMBEDDING_DIM
 from app.db.base import Base, TimestampMixin
 
 
@@ -27,3 +29,8 @@ class ResumeProfile(TimestampMixin, Base):
     input_tokens: Mapped[int] = mapped_column(Integer)
     output_tokens: Mapped[int] = mapped_column(Integer)
     latency_ms: Mapped[int] = mapped_column(Integer)
+    # What the candidate has done, as a vector (see app/ai/matching.py). Same
+    # model and size as job embeddings, so the two can be compared directly.
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(EMBEDDING_DIM), deferred=True
+    )
