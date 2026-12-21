@@ -69,8 +69,9 @@ def rank_job_applications(
             match=None
             if score is None
             else MatchExplanation.model_validate(score, from_attributes=True),
+            flagged=flagged,
         )
-        for application, score in ranked
+        for application, score, flagged in ranked
     ]
 
 

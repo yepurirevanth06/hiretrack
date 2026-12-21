@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     llm_model: str = "claude-haiku-5-5"
     llm_timeout_seconds: float = 30.0
+    # Prompt-injection defenses for resume parsing. Turn off only to see what
+    # an attack does without them (Day 15 demo); never in production.
+    guardrails_enabled: bool = True
 
     # Embeddings run locally with fastembed. "fake" skips the model download.
     embedding_provider: Literal["fastembed", "fake"] = "fastembed"

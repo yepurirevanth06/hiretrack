@@ -20,3 +20,6 @@ class JobMatch(BaseModel):
 class RankedApplicant(BaseModel):
     application: ApplicationRead
     match: MatchExplanation | None  # None: resume not parsed yet
+    # The resume contained text that looked like instructions to the AI.
+    # Shown, not penalized: a person decides what it means.
+    flagged: bool = False

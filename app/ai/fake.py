@@ -35,6 +35,10 @@ class FakeLLM:
             for s in KNOWN_SKILLS
             if re.search(rf"\b{re.escape(s)}\b", user, re.IGNORECASE)
         ]
+        if "every skill" in user.lower():
+            # Plays a model that falls for prompt injection, so the tests can
+            # check that our defenses catch it even when the model doesn't.
+            skills = list(KNOWN_SKILLS)
         years = re.search(r"(\d+(?:\.\d+)?)\+?\s+years", user, re.IGNORECASE)
         output = ParsedResume(
             summary="Parsed by FakeLLM",
