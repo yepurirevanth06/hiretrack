@@ -1,5 +1,8 @@
-from fastapi import APIRouter, status
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, status
+
+from app.ai.embeddings import Embedder, get_embedder
 from app.api.deps import CurrentCandidate, CurrentRecruiter, CurrentUser, DbSession
 from app.api.responses import AUTH_ERRORS, error
 from app.models import Application, AuditEvent
@@ -9,7 +12,9 @@ from app.schemas.application import (
     ApplicationStatusUpdate,
 )
 from app.schemas.audit import AuditEventRead
+from app.schemas.matching import MatchExplanation, RankedApplicant
 from app.services.application_service import ApplicationService
+from app.services.matching_service import MatchingService
 
 router = APIRouter(tags=["applications"])
 
@@ -44,11 +49,39 @@ def list_job_applications(
 
 
 @router.get(
+    "/jobs/{job_id}/applications/ranked",
+    response_model=list[RankedApplicant],
+    responses={**AUTH_ERRORS, **error(404, "Job not found")},
+)
+def rank_job_applications(
+    job_id: int,
+    db: DbSession,
+    user: CurrentRecruiter,
+    embedder: Annotated[Embedder, Depends(get_embedder)],
+) -> list[RankedApplicant]:
+    """Active applicants ordered by how well their parsed resume fits the job.
+    A decision aid for the recruiter: nothing is accepted or rejected
+    automatically, and unparsed applicants are listed last, not hidden."""
+    ranked = MatchingService(db, embedder).rank_applicants(job_id, user)
+    return [
+        RankedApplicant(
+            application=ApplicationRead.model_validate(application),
+            match=None
+            if score is None
+            else MatchExplanation.model_validate(score, from_attributes=True),
+        )
+        for application, score in ranked
+    ]
+
+
+@router.get(
     "/applications/{application_id}",
     response_model=ApplicationRead,
     responses={**AUTH_ERRORS, **error(404, "Application not found")},
 )
-def get_application(application_id: int, db: DbSession, user: CurrentUser) -> Application:
+def get_application(
+    application_id: int, db: DbSession, user: CurrentUser
+) -> Application:
     return ApplicationService(db).get_for_viewer(application_id, user)
 
 

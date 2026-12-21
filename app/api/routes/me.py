@@ -1,21 +1,26 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, UploadFile, status
+from fastapi import APIRouter, Depends, Query, UploadFile, status
 
+from app.ai.embeddings import Embedder, get_embedder
 from app.ai.llm import LLMClient, get_llm
 from app.api.deps import CurrentCandidate, DbSession
 from app.api.responses import AUTH_ERRORS, error
 from app.core.exceptions import PayloadTooLargeError
 from app.models import Resume
 from app.schemas.application import ApplicationDetail
+from app.schemas.job import JobRead
+from app.schemas.matching import JobMatch, MatchExplanation
 from app.schemas.resume import ResumeCreate, ResumeRead
 from app.schemas.resume_profile import ResumeProfileRead
 from app.services.application_service import ApplicationService
 from app.services.candidate_service import CandidateService
+from app.services.matching_service import MatchingService
 from app.services.resume_ai_service import ResumeAIService
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB is plenty for a text resume
 LLM = Annotated[LLMClient, Depends(get_llm)]
+EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -35,8 +40,12 @@ def list_my_resumes(db: DbSession, user: CurrentCandidate) -> list[Resume]:
     return CandidateService(db).list_resumes(user.candidate_id)
 
 
-@router.get("/applications", response_model=list[ApplicationDetail], responses=AUTH_ERRORS)
-def list_my_applications(db: DbSession, user: CurrentCandidate) -> list[ApplicationDetail]:
+@router.get(
+    "/applications", response_model=list[ApplicationDetail], responses=AUTH_ERRORS
+)
+def list_my_applications(
+    db: DbSession, user: CurrentCandidate
+) -> list[ApplicationDetail]:
     applications = ApplicationService(db).list_for_candidate(user.candidate_id)
     return [ApplicationDetail.model_validate(app) for app in applications]
 
@@ -54,17 +63,24 @@ def list_my_applications(db: DbSession, user: CurrentCandidate) -> list[Applicat
     },
 )
 def parse_my_resume(
-    resume_id: int, file: UploadFile, db: DbSession, user: CurrentCandidate, llm: LLM
+    resume_id: int,
+    file: UploadFile,
+    db: DbSession,
+    user: CurrentCandidate,
+    llm: LLM,
+    embedder: EmbedderDep,
 ) -> ResumeProfileRead:
     """Upload the resume file (PDF or text). An LLM extracts skills, experience and
     education into structured data."""
     content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise PayloadTooLargeError("Resume files can be at most 2 MB")
-    profile, cached = ResumeAIService(db, llm).parse(
+    profile, cached = ResumeAIService(db, llm, embedder).parse(
         resume_id, user, content, file.content_type
     )
-    return ResumeProfileRead.model_validate(profile).model_copy(update={"cached": cached})
+    return ResumeProfileRead.model_validate(profile).model_copy(
+        update={"cached": cached}
+    )
 
 
 @router.get(
@@ -77,3 +93,29 @@ def get_my_resume_profile(
 ) -> ResumeProfileRead:
     profile = ResumeAIService(db).get_profile(resume_id, user)
     return ResumeProfileRead.model_validate(profile)
+
+
+@router.get(
+    "/job-matches",
+    response_model=list[JobMatch],
+    responses={**AUTH_ERRORS, **error(404, "Resume not found or not parsed yet")},
+)
+def get_my_job_matches(
+    db: DbSession,
+    user: CurrentCandidate,
+    embedder: EmbedderDep,
+    resume_id: Annotated[int, Query(description="A resume you have parsed")],
+    limit: Annotated[int, Query(ge=1, le=20)] = 10,
+) -> list[JobMatch]:
+    """Open jobs that fit this resume, best first, with the skills you match
+    and the ones the job asks for that your resume doesn't list."""
+    matches = MatchingService(db, embedder).jobs_for_candidate(
+        resume_id, user, limit=limit
+    )
+    return [
+        JobMatch(
+            job=JobRead.model_validate(job),
+            match=MatchExplanation.model_validate(score, from_attributes=True),
+        )
+        for job, score in matches
+    ]
