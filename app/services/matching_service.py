@@ -47,12 +47,13 @@ class MatchingService:
 
     def rank_applicants(
         self, job_id: int, user: User
-    ) -> list[tuple[Application, MatchScore | None]]:
+    ) -> list[tuple[Application, MatchScore | None, bool]]:
         """A job's active applicants ordered by fit, for the recruiter.
 
         Ranking only: nothing is rejected or moved automatically. Applicants
         whose resume hasn't been parsed are listed last, unscored, rather than
-        hidden, so a human still sees everyone.
+        hidden, so a human still sees everyone. The bool says whether the
+        guardrails flagged the resume, so the recruiter knows to look closer.
         """
         applications = [
             application
@@ -70,15 +71,18 @@ class MatchingService:
         job_skills = self._job_skills(job)
 
         profiles = self.profiles.get_for_resumes([a.resume_id for a in applications])
-        ranked: list[tuple[Application, MatchScore | None]] = []
+        ranked: list[tuple[Application, MatchScore | None, bool]] = []
         for application in applications:
             profile = profiles.get(application.resume_id)
             if profile is None:
-                ranked.append((application, None))
+                ranked.append((application, None, False))
                 continue
             similarity = cosine_similarity(self._profile_vector(profile), job_vector)
             skills = canonicalize(profile.data.get("skills", []))
-            ranked.append((application, score_match(similarity, skills, job_skills)))
+            flagged = bool((profile.flags or {}).get("injection_patterns"))
+            ranked.append(
+                (application, score_match(similarity, skills, job_skills), flagged)
+            )
 
         # Scored applicants first, best score first; unparsed ones at the end.
         ranked.sort(

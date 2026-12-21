@@ -1,7 +1,7 @@
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String
+from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -29,6 +29,11 @@ class ResumeProfile(TimestampMixin, Base):
     input_tokens: Mapped[int] = mapped_column(Integer)
     output_tokens: Mapped[int] = mapped_column(Integer)
     latency_ms: Mapped[int] = mapped_column(Integer)
+    # What the guardrails noticed: suspected injection patterns, skills the
+    # model claimed that the resume doesn't support, contact details redacted.
+    flags: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
     # What the candidate has done, as a vector (see app/ai/matching.py). Same
     # model and size as job embeddings, so the two can be compared directly.
     embedding: Mapped[list[float] | None] = mapped_column(

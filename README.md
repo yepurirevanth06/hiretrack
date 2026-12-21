@@ -69,6 +69,7 @@ Request -> Route (HTTP only) -> Service (business rules, transactions) -> Reposi
 - **Measured, not assumed:** `scripts/vector_benchmark.py` compares HNSW against an exact scan and reports latency and recall@10 at different `ef_search` values; `scripts/embed_jobs.py` backfills embeddings in batches and can rebuild the index once at the end.
 - **Candidate-job matching:** a parsed resume is embedded too, so `GET /me/job-matches` recommends open jobs and `GET /jobs/{id}/applications/ranked` orders a job's applicants for its recruiter. Retrieval runs in two stages: the HNSW index fetches a candidate pool by meaning, then each result is re-scored as `0.7 x similarity + 0.3 x skill coverage`.
 - **Explainable, human in the loop:** every match lists the skills the candidate has and the ones the job asks for that the resume doesn't, using a deterministic skills vocabulary with aliases (`Postgres` = `PostgreSQL`, `k8s` = `Kubernetes`). Ranking never changes an application; unparsed applicants are listed last, not hidden. Only the work goes into the profile embedding (summary, skills, experience), not names, emails or schools.
+- **Prompt-injection defenses:** resumes are untrusted text sent to an LLM, so parsing is layered: suspicious instructions are detected and flagged (never silently blocked), `<resume>` delimiters and invisible characters are neutralized, emails, phones and URLs are redacted before the call, and every skill the model returns must appear in the resume outside the flagged sentences. Suspicious uploads get their own audit event and a `flagged` marker in the recruiter's ranking. A demo attack lives in `scripts/samples/injected_resume.txt`; `GUARDRAILS_ENABLED=false` shows what it does without the defenses.
 
 ## Performance
 
@@ -102,13 +103,13 @@ docker compose exec db psql -U hiretrack -d hiretrack -c "CREATE DATABASE hiretr
 uv run pytest --cov=app
 ```
 
-201 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
+229 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
 
 ## Roadmap
 
 - [x] Stage 1: Core API, data modeling, testing, query performance
 - [x] Stage 2: Security: authentication, authorization, multi-tenancy, refresh token rotation, audit log, row-level security, CORS, security headers
-- [ ] Stage 3: AI (in progress). Done: resume parsing, semantic search with pgvector, candidate matching. Next: prompt injection defenses, evals
+- [ ] Stage 3: AI (in progress). Done: resume parsing, semantic search with pgvector, candidate matching, prompt injection defenses. Next: evals
 - [ ] Stage 4: Caching, rate limiting and load testing
 - [ ] Stage 5: Background jobs, file uploads and notifications
 - [ ] Stage 6: Observability, microservices and event streaming

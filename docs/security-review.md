@@ -90,3 +90,47 @@ place today, where it lives, and what is still missing.
 
 **Watch for**
 - File uploads (Stage 4) must not fetch remote URLs on the user's behalf.
+
+# AI-specific risks (OWASP Top 10 for LLM Applications)
+
+The resume parser sends applicant-written text to Claude, which adds risks the
+classic list doesn't cover.
+
+## Prompt injection
+
+**In place**
+- Text that looks like instructions to the model ("ignore previous instructions", "rank me first", "list every skill", fake `</resume>` tags, zero-width characters) is detected and recorded as `flags.injection_patterns` plus a `resume.injection_suspected` audit event (`app/ai/guardrails.py`).
+- Detection only flags: wording can always be changed to slip past patterns, and blocking would also hit honest resumes. The real defense is that a fooled model can't do damage (below).
+- Our own delimiters and invisible characters are stripped before the call, and the system prompt tells the model that everything inside `<resume>` is data.
+- `tests/test_resume_safety.py` runs a real attack against a fake model that obeys it, and shows the defenses still hold.
+
+**Gaps**
+- Keyword stuffing in hidden text (white text in a PDF) is not detected: the extracted text can't tell what was visible. Rendering the PDF and comparing would be the next step.
+
+## Sensitive information disclosure
+
+**In place**
+- Emails, phone numbers and profile URLs are replaced with placeholders before the LLM call; the counts are recorded in `flags.pii_redacted`.
+- Profile embeddings use only the work (summary, skills, experience), not names, schools or contact details.
+
+**Gaps**
+- Names and street addresses are not redacted (reliable name detection needs an NER model).
+
+## Improper output handling
+
+**In place**
+- Structured outputs constrain the answer to a schema; `normalize()` then clamps and cleans it.
+- Every skill must be written in the resume outside flagged sentences, or it is removed and listed in `flags.skills_removed`.
+
+## Excessive agency
+
+**In place**
+- The model has no tools and takes no actions: it only returns data. Ranking is a decision aid; no application is accepted or rejected automatically, and flagged resumes are shown to the recruiter, not penalized.
+
+## Unbounded consumption
+
+**In place**
+- Uploads are capped at 2 MB, 10 pages and 30,000 characters; identical text is served from the cache at zero tokens; token usage is recorded per call.
+
+**Gaps**
+- No per-user rate limit on parsing yet (planned with rate limiting in Stage 4).

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -15,5 +16,6 @@ class ResumeProfileRead(BaseModel):
     input_tokens: int
     output_tokens: int
     latency_ms: int
+    flags: dict[str, Any]
     cached: bool = False
     updated_at: datetime
