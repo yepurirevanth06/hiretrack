@@ -62,9 +62,10 @@ place today, where it lives, and what is still missing.
 - Same error message and similar timing for "unknown email" and "wrong password" (dummy hash), so emails can't be discovered.
 - 15-minute access tokens; 7-day refresh tokens with rotation and reuse detection; logout and logout from all devices.
 - Deactivated users are rejected on every request and on refresh.
+- Rate limits (Day 19): 5 sign-in attempts per account per 15 minutes (a success clears them) and 20 per minute per address. A locked account gets 429 without any password hashing, and unknown emails lock the same way, so lockouts don't reveal which emails exist.
 
 **Gaps**
-- No rate limiting or lockout on `/auth/token`, so password guessing isn't throttled (planned for Stage 3).
+- An attacker can lock a real user out for 15 minutes by guessing wrong 5 times. The usual next steps are a CAPTCHA after a few failures, or keying the limit on account plus address for known devices.
 - No password breach check and no MFA.
 - An access token stays valid until it expires (up to 15 minutes) after logout.
 
@@ -131,6 +132,7 @@ classic list doesn't cover.
 
 **In place**
 - Uploads are capped at 2 MB, 10 pages and 30,000 characters; identical text is served from the cache at zero tokens; token usage is recorded per call.
+- At most 10 parses per user per hour (Day 19). If Redis is down, parsing is refused (503) rather than left unmetered.
 
 **Gaps**
-- No per-user rate limit on parsing yet (planned with rate limiting in Stage 4).
+- No overall daily spending cap across all users.

@@ -15,6 +15,7 @@ from app.ai.embeddings import FakeEmbedder, get_embedder
 from app.core import security
 from app.core.cache import Cache, get_cache
 from app.core.config import settings
+from app.core.rate_limit import RateLimiter, get_rate_limiter
 from app.core.security import create_access_token
 from app.db.base import Base
 from app.db.session import get_db
@@ -78,6 +79,10 @@ def client(db: Session) -> Iterator[TestClient]:
     # A fresh in-memory Redis per test, so cached data never leaks between tests.
     fake_cache = Cache(fakeredis.FakeRedis())
     app.dependency_overrides[get_cache] = lambda: fake_cache
+    # Rate limits are on in tests, with their real settings, on their own fake
+    # Redis (with Lua, which the limiter needs), fresh for every test.
+    fake_limiter = RateLimiter(fakeredis.FakeRedis())
+    app.dependency_overrides[get_rate_limiter] = lambda: fake_limiter
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

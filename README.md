@@ -88,7 +88,9 @@ story in [loadtests/README.md](loadtests/README.md).
 Redis caches what most visitors ask for and what's the same for everyone:
 anonymous job lists and job pages, search results, and the embedding of each
 search query (`app/core/cache.py`). At 300 simulated users it cut p50 latency
-from 470 ms to 25 ms and raised throughput by 37%.
+from 470 ms to 25 ms and raised throughput by 37%; at 1,000 users on an M4
+MacBook Air it raised throughput 1.8x (390 to 700 req/s) and cut p50 latency
+5x (1.3 s to 260 ms), with no errors.
 
 - **Cache-aside with a TTL** (30 s for jobs, 1 day for query embeddings).
 - **Invalidation by generation:** creating or closing a job bumps a counter
@@ -103,6 +105,33 @@ from 470 ms to 25 ms and raised throughput by 37%.
 - **Never cached:** anything that depends on who is asking (a recruiter's own
   drafts, applications, matches), so one user's data can't leak to another.
   Responses carry `X-Cache: HIT` or `MISS`.
+
+## Rate limiting
+
+Limits live in Redis (`app/core/rate_limit.py`), so every worker process
+shares one count; an in-memory counter would give each process its own
+budget.
+
+| Limit | Stops | When Redis is down |
+|---|---|---|
+| 20 sign-ins per minute per address | password spraying (one address, many accounts) | allow |
+| 5 sign-ins per 15 minutes per account, cleared by a success | brute force and credential stuffing on one account | allow |
+| 10 new accounts per hour per address | bulk fake sign-ups | allow |
+| 10 AI resume parses per hour per user | runaway AI spend | refuse (503) |
+
+- **Sliding window** in a Redis sorted set: a fixed window that resets on the
+  minute lets a client send double the limit across the boundary.
+- **Atomic:** a Lua script counts and adds in one step, so 30 simultaneous
+  requests against a limit of 5 let exactly 5 through.
+- **Reserve before checking the password:** each sign-in takes an account
+  slot before Argon2 runs. Checking "fewer than 5 failures?" first and counting
+  the failure afterwards let 13 of 20 simultaneous guesses through in a load
+  test. A locked account costs no hashing time, and unknown emails lock the
+  same way, so a 429 never reveals which emails exist.
+- **429 with `Retry-After`** and `RateLimit-Limit` / `RateLimit-Remaining`
+  headers, so clients know when to come back.
+- Load tests send everything from one address, which looks like an attack:
+  run capacity tests with `RATE_LIMIT_ENABLED=false`.
 
 ## Performance
 
@@ -136,14 +165,14 @@ docker compose exec db psql -U hiretrack -d hiretrack -c "CREATE DATABASE hiretr
 uv run pytest --cov=app
 ```
 
-271 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
+290 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
 
 ## Roadmap
 
 - [x] Stage 1: Core API, data modeling, testing, query performance
 - [x] Stage 2: Security: authentication, authorization, multi-tenancy, refresh token rotation, audit log, row-level security, CORS, security headers
 - [x] Stage 3: AI: resume parsing with Claude, semantic search with pgvector, candidate matching, prompt injection defenses, evals
-- [ ] Stage 4: Performance under load (in progress). Done: load testing, overload fixes, Redis caching. Next: rate limiting
+- [ ] Stage 4: Performance under load (in progress). Done: load testing, overload fixes, Redis caching, rate limiting. Next: workers, pool tuning and a write-up
 - [ ] Stage 5: Background jobs, file uploads and notifications
 - [ ] Stage 6: Observability, microservices and event streaming
 - [ ] Stage 7: Scaling and cloud deployment

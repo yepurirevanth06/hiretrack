@@ -5,7 +5,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.api.routes import applications, auth, candidates, companies, health, jobs, me
 from app.core.config import settings
-from app.core.exceptions import AppError, OverloadedError
+from app.core.exceptions import AppError, OverloadedError, RateLimitedError
 from app.core.middleware import ConcurrencyLimit, add_security_headers
 
 RETRY_AFTER_SECONDS = 2
@@ -38,6 +38,11 @@ async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
         headers = {"WWW-Authenticate": "Bearer"}
     elif isinstance(exc, OverloadedError):
         headers = {"Retry-After": str(RETRY_AFTER_SECONDS)}
+    elif isinstance(exc, RateLimitedError):
+        headers = {
+            **exc.decision.headers(),
+            "Retry-After": str(exc.decision.retry_after_seconds),
+        }
     return JSONResponse(
         status_code=exc.status_code,
         content={"error": {"code": exc.code, "message": exc.message}},
