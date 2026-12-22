@@ -1,0 +1,223 @@
+{
+  "candidates": [
+    {
+      "id": "python-backend",
+      "profile": {
+        "summary": "Backend engineer building Python APIs",
+        "skills": [
+          "Python",
+          "FastAPI",
+          "Django",
+          "PostgreSQL",
+          "Docker",
+          "pytest"
+        ],
+        "experience": [
+          {
+            "title": "Backend Engineer",
+            "highlights": [
+              "Built REST APIs with FastAPI and PostgreSQL",
+              "Wrote pytest suites"
+            ]
+          }
+        ]
+      },
+      "relevant": {
+        "FastAPI Engineer": 2,
+        "Django Developer": 2,
+        "Database Administrator": 1,
+        "Java Backend Engineer": 1,
+        "QA Automation Engineer": 1
+      }
+    },
+    {
+      "id": "java-backend",
+      "profile": {
+        "summary": "Java engineer for payment systems",
+        "skills": [
+          "Java",
+          "Spring Boot",
+          "Kafka",
+          "PostgreSQL",
+          "Microservices"
+        ],
+        "experience": [
+          {
+            "title": "Senior Software Engineer",
+            "highlights": [
+              "Built Spring Boot microservices for payments",
+              "Streamed events through Kafka"
+            ]
+          }
+        ]
+      },
+      "relevant": {
+        "Java Backend Engineer": 2,
+        "Go Platform Engineer": 1,
+        "FastAPI Engineer": 1,
+        "Django Developer": 1
+      }
+    },
+    {
+      "id": "devops",
+      "profile": {
+        "summary": "Reliability engineer running cloud infrastructure",
+        "skills": [
+          "Kubernetes",
+          "Terraform",
+          "AWS",
+          "Prometheus",
+          "Linux"
+        ],
+        "experience": [
+          {
+            "title": "Site Reliability Engineer",
+            "highlights": [
+              "Ran Kubernetes clusters on AWS",
+              "Managed infrastructure with Terraform",
+              "Built Prometheus alerts"
+            ]
+          }
+        ]
+      },
+      "relevant": {
+        "Site Reliability Engineer": 2,
+        "Cloud Infrastructure Engineer": 2,
+        "Go Platform Engineer": 1,
+        "Security Engineer": 1
+      }
+    },
+    {
+      "id": "data",
+      "profile": {
+        "summary": "Data engineer building pipelines and warehouses",
+        "skills": [
+          "Python",
+          "Spark",
+          "Airflow",
+          "dbt",
+          "Snowflake",
+          "SQL"
+        ],
+        "experience": [
+          {
+            "title": "Data Engineer",
+            "highlights": [
+              "Built Spark and Airflow pipelines",
+              "Modeled Snowflake tables with dbt"
+            ]
+          }
+        ]
+      },
+      "relevant": {
+        "Data Engineer": 2,
+        "Analytics Engineer": 2,
+        "Database Administrator": 1,
+        "Machine Learning Engineer": 1
+      }
+    },
+    {
+      "id": "ml",
+      "profile": {
+        "summary": "ML engineer training and deploying models",
+        "skills": [
+          "Python",
+          "PyTorch",
+          "scikit-learn",
+          "Machine Learning",
+          "LLMs"
+        ],
+        "experience": [
+          {
+            "title": "Machine Learning Engineer",
+            "highlights": [
+              "Trained ranking models with PyTorch",
+              "Shipped LLM features with retrieval and evals"
+            ]
+          }
+        ]
+      },
+      "relevant": {
+        "Machine Learning Engineer": 2,
+        "Applied AI Engineer": 2,
+        "Computer Vision Engineer": 1,
+        "Data Engineer": 1
+      }
+    },
+    {
+      "id": "frontend",
+      "profile": {
+        "summary": "Frontend developer focused on accessible web interfaces",
+        "skills": [
+          "React",
+          "TypeScript",
+          "Next.js",
+          "CSS"
+        ],
+        "experience": [
+          {
+            "title": "Frontend Developer",
+            "highlights": [
+              "Built interfaces with React and TypeScript",
+              "Worked closely with designers"
+            ]
+          }
+        ]
+      },
+      "relevant": {
+        "React Frontend Developer": 2,
+        "iOS Engineer": 1,
+        "QA Automation Engineer": 1
+      }
+    },
+    {
+      "id": "embedded",
+      "profile": {
+        "summary": "Embedded engineer writing firmware",
+        "skills": [
+          "C++",
+          "Linux"
+        ],
+        "experience": [
+          {
+            "title": "Embedded Software Engineer",
+            "highlights": [
+              "Wrote C and C++ firmware for microcontrollers",
+              "Worked with an RTOS"
+            ]
+          }
+        ]
+      },
+      "relevant": {
+        "Embedded Software Engineer": 2,
+        "Computer Vision Engineer": 1
+      }
+    },
+    {
+      "id": "qa",
+      "profile": {
+        "summary": "QA engineer automating tests",
+        "skills": [
+          "Playwright",
+          "pytest",
+          "Python",
+          "Selenium"
+        ],
+        "experience": [
+          {
+            "title": "QA Automation Engineer",
+            "highlights": [
+              "Wrote end-to-end tests with Playwright and pytest",
+              "Kept CI reliable"
+            ]
+          }
+        ]
+      },
+      "relevant": {
+        "QA Automation Engineer": 2,
+        "Technical Support Engineer": 1,
+        "Security Engineer": 1
+      }
+    }
+  ]
+}

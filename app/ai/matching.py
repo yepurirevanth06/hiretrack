@@ -33,15 +33,21 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
 
 
 def score_match(
-    similarity: float, candidate_skills: set[str], job_skills: set[str]
+    similarity: float,
+    candidate_skills: set[str],
+    job_skills: set[str],
+    *,
+    semantic_weight: float = SEMANTIC_WEIGHT,
 ) -> MatchScore:
+    """semantic_weight is a parameter so the evals can compare settings;
+    the API always uses the default."""
     candidate = {skill.lower() for skill in candidate_skills}
     matched = sorted(skill for skill in job_skills if skill.lower() in candidate)
     missing = sorted(skill for skill in job_skills if skill.lower() not in candidate)
 
     if job_skills:
         coverage = len(matched) / len(job_skills)
-        score = SEMANTIC_WEIGHT * similarity + SKILL_WEIGHT * coverage
+        score = semantic_weight * similarity + (1 - semantic_weight) * coverage
     else:  # nothing to compare skills against: meaning is all we have
         coverage = None
         score = similarity
