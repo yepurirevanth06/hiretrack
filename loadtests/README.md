@@ -9,16 +9,28 @@ Claude, so load tests are free.
 
 ```bash
 uv run python -m scripts.seed_load_users        # once: test accounts and data
-uv run fastapi run app/main.py                  # production mode, no auto-reload
+RATE_LIMIT_ENABLED=false uv run fastapi run app/main.py   # no auto-reload
 uv run locust -f loadtests/locustfile.py --host http://localhost:8000 \
     --headless -u 300 -r 50 -t 60s --csv loadtests/results/run
 ```
 
 `-u` is the number of simulated users, `-r` how many start per second, `-t`
 how long to run. Leave out `--headless` to get Locust's web UI with live
-charts at http://localhost:8089. `LoginStorm` (run it alone by adding
-`LoginStorm` at the end of the command) only signs in, to show what password
-hashing costs.
+charts at http://localhost:8089.
+
+Every simulated user shares one address, so with rate limits on, the
+per-address sign-in limit (20 a minute) turns most candidate and recruiter
+sign-ins into 429s. That's why capacity tests run with
+`RATE_LIMIT_ENABLED=false`.
+
+`scenarios.py` holds single-purpose runs, chosen by name at the end of the
+command: `LoginStorm` only signs in, to show what password hashing costs;
+`PasswordGuesser` attacks one account, to show the rate limits working.
+
+```bash
+uv run locust -f loadtests/scenarios.py --host http://localhost:8000 \
+    --headless -u 20 -r 20 -t 20s PasswordGuesser
+```
 
 ## What to read
 
@@ -77,6 +89,28 @@ same 2-core machine:
 | p95 latency | 2.6 s | 1.4 s |
 | Throughput | 151 req/s | 206 req/s |
 
+On an M4 MacBook Air at 1,000 users: throughput 390 -> 700 req/s, p50 1.3 s
+-> 260 ms, p95 2.6 s -> 1.2 s, 0 errors either way. Endpoints that are never
+cached (`/me/applications`) also dropped from 1.3 s to 260 ms: cached requests
+return their connection and concurrency slot almost at once, so the rest
+spend less time queued.
+
 To compare on your own machine, start the API with `CACHE_ENABLED=false uv run
 fastapi run app/main.py` for the first run. Responses carry an `X-Cache`
 header (`HIT` or `MISS`), and `redis-cli info stats` shows Redis's counters.
+
+## Day 19: rate limiting
+
+`PasswordGuesser`: 20 attackers guessing one account's password for 20 s.
+
+| | Guesses checked | Refused (429) | 429 latency (p50) |
+|---|---|---|---|
+| First version: check failures, then count them | 13 (and 6 x 503) | the rest | 5 ms |
+| Final: reserve a slot before hashing | 5 | 2,967 | 6 ms |
+
+The first version checked "fewer than 5 failures?" before Argon2 and counted
+the failure after it. All 20 opening guesses passed the check while the
+first hashes were still running, so 13 were checked instead of 5. Taking the
+slot atomically before hashing (and giving it back on success) closes that
+check-then-act race.
+

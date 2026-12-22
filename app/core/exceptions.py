@@ -1,3 +1,9 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.core.rate_limit import Decision
+
+
 class AppError(Exception):
     status_code = 400
     code = "bad_request"
@@ -26,6 +32,17 @@ class OverloadedError(ServiceUnavailableError):
     """Busy right now, not broken: the client should retry shortly."""
 
     code = "overloaded"
+
+
+class RateLimitedError(AppError):
+    """Too many requests from this client: 429 with Retry-After."""
+
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, message: str, decision: "Decision") -> None:
+        super().__init__(message)
+        self.decision = decision
 
 
 class InvalidTransitionError(AppError):

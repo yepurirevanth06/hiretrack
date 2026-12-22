@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, UploadFile, status
+from fastapi import APIRouter, Depends, Query, Response, UploadFile, status
 
 from app.ai.embeddings import Embedder, get_embedder
 from app.ai.llm import LLMClient, get_llm
 from app.api.deps import CurrentCandidate, DbSession
 from app.api.responses import AUTH_ERRORS, error
 from app.core.exceptions import PayloadTooLargeError
+from app.core.rate_limit import RateLimiter, get_rate_limiter
 from app.models import Resume
 from app.schemas.application import ApplicationDetail
 from app.schemas.job import JobRead
@@ -58,6 +59,7 @@ def list_my_applications(
         **error(404, "Resume not found"),
         **error(413, "File too large"),
         **error(422, "Unreadable file"),
+        **error(429, "Hourly parsing limit reached"),
         **error(502, "AI returned an unusable answer"),
         **error(503, "AI service unavailable"),
     },
@@ -69,9 +71,13 @@ def parse_my_resume(
     user: CurrentCandidate,
     llm: LLM,
     embedder: EmbedderDep,
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+    response: Response,
 ) -> ResumeProfileRead:
     """Upload the resume file (PDF or text). An LLM extracts skills, experience and
-    education into structured data."""
+    education into structured data. Limited per user per hour, since every parse
+    is a paid AI call."""
+    response.headers.update(limiter.hit("resume_parse", str(user.id)).headers())
     content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise PayloadTooLargeError("Resume files can be at most 2 MB")

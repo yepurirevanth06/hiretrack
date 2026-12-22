@@ -11,10 +11,10 @@ people browse and search without logging in, some candidates check their
 applications and matches, a few recruiters review applicants. No request here
 calls Claude, so load tests cost nothing.
 
-Run `LoginStorm` on its own to see what password hashing costs under load:
-
-    uv run locust -f loadtests/locustfile.py --host http://localhost:8000 \\
-        --headless -u 20 -r 5 -t 30s LoginStorm
+Every request comes from one address, which the rate limits (Day 19) treat
+as an attack. For capacity tests, start the API with RATE_LIMIT_ENABLED=false.
+Single-purpose scenarios (logins only, a password-guessing attack) are in
+loadtests/scenarios.py.
 """
 
 import random
@@ -121,15 +121,3 @@ class Recruiter(HttpUser):
             headers=self.headers,
             name="/jobs/[id]/applications/ranked",
         )
-
-
-class LoginStorm(HttpUser):
-    """Only logs in, over and over. Not part of the normal mix (weight 0):
-    run it on its own to measure what Argon2 costs per login."""
-
-    weight = 0
-    wait_time = between(0.1, 0.5)
-
-    @task
-    def log_in(self) -> None:
-        login(self, f"load-candidate-{random.randrange(CANDIDATES)}@example.com")

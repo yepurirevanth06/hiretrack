@@ -22,6 +22,15 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = 30  # job lists and job pages
     embedding_cache_ttl_seconds: int = 86_400  # a query's vector never changes
 
+    # Rate limits (Day 19), shared by every worker through Redis. Turn off only
+    # for load tests, which send every request from one address.
+    rate_limit_enabled: bool = True
+    login_ip_limit: int = 20  # sign-in attempts per minute from one address
+    login_failure_limit: int = 5  # failed sign-ins per account...
+    login_failure_window_seconds: int = 900  # ...in 15 minutes
+    register_ip_limit: int = 10  # new accounts per hour from one address
+    resume_parse_limit: int = 10  # AI resume parses per user per hour
+
     # Requests beyond the pool size wait this long for a turn, then get 503.
     request_queue_seconds: float = 10.0
 
