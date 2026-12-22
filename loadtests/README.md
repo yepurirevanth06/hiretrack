@@ -65,3 +65,18 @@ The fixes:
   quick 503 + Retry-After.
 - **Fail fast**: pool timeout 30 s -> 5 s, and pool exhaustion returns 503
   with Retry-After instead of a 500.
+
+## Day 18: Redis caching
+
+Same 300 users, the same code with `CACHE_ENABLED=false` and `true`, on the
+same 2-core machine:
+
+| | Cache off | Cache on |
+|---|---|---|
+| p50 latency | 470 ms | 25 ms |
+| p95 latency | 2.6 s | 1.4 s |
+| Throughput | 151 req/s | 206 req/s |
+
+To compare on your own machine, start the API with `CACHE_ENABLED=false uv run
+fastapi run app/main.py` for the first run. Responses carry an `X-Cache`
+header (`HIT` or `MISS`), and `redis-cli info stats` shows Redis's counters.

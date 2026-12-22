@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, status
 from app.ai.embeddings import Embedder, get_embedder
 from app.api.deps import CurrentRecruiter, DbSession
 from app.api.responses import AUTH_ERRORS, error
+from app.core.cache import Cache, get_cache
 from app.models import Company, Job
 from app.schemas.company import CompanyRead
 from app.schemas.job import JobCreate, JobRead
@@ -31,5 +32,8 @@ def create_job(
     db: DbSession,
     user: CurrentRecruiter,
     embedder: Annotated[Embedder, Depends(get_embedder)],
+    cache: Annotated[Cache, Depends(get_cache)],
 ) -> Job:
-    return JobService(db, embedder).create(company_id, data, user)
+    job = JobService(db, embedder).create(company_id, data, user)
+    cache.invalidate("jobs")  # after the commit: cached lists must show it
+    return job

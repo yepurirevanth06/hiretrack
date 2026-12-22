@@ -83,6 +83,27 @@ pool size, releasing the connection before slow work, a bulkhead for Argon2
 and fail-fast 503s took it to 180 req/s with 0.5% errors and a 1.8 s p95. Full
 story in [loadtests/README.md](loadtests/README.md).
 
+## Caching
+
+Redis caches what most visitors ask for and what's the same for everyone:
+anonymous job lists and job pages, search results, and the embedding of each
+search query (`app/core/cache.py`). At 300 simulated users it cut p50 latency
+from 470 ms to 25 ms and raised throughput by 37%.
+
+- **Cache-aside with a TTL** (30 s for jobs, 1 day for query embeddings).
+- **Invalidation by generation:** creating or closing a job bumps a counter
+  that is part of every jobs key, so every cached list goes stale in one O(1)
+  `INCR`, and a closed job disappears immediately.
+- **Stampede protection:** when a hot entry expires, one request recomputes
+  it under a short Redis lock; the others wait for its result instead of all
+  hitting Postgres.
+- **Fail open:** Redis errors count as misses, with 200 ms timeouts, so the API
+  keeps working (slower) without Redis. `/health` reports the cache but never
+  fails because of it.
+- **Never cached:** anything that depends on who is asking (a recruiter's own
+  drafts, applications, matches), so one user's data can't leak to another.
+  Responses carry `X-Cache: HIT` or `MISS`.
+
 ## Performance
 
 Measured locally on **1,000,000 jobs and 300,050 applications** using `EXPLAIN ANALYZE`.
@@ -115,14 +136,14 @@ docker compose exec db psql -U hiretrack -d hiretrack -c "CREATE DATABASE hiretr
 uv run pytest --cov=app
 ```
 
-258 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
+271 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
 
 ## Roadmap
 
 - [x] Stage 1: Core API, data modeling, testing, query performance
 - [x] Stage 2: Security: authentication, authorization, multi-tenancy, refresh token rotation, audit log, row-level security, CORS, security headers
 - [x] Stage 3: AI: resume parsing with Claude, semantic search with pgvector, candidate matching, prompt injection defenses, evals
-- [ ] Stage 4: Performance under load (in progress). Done: load testing, overload fixes. Next: Redis caching, rate limiting
+- [ ] Stage 4: Performance under load (in progress). Done: load testing, overload fixes, Redis caching. Next: rate limiting
 - [ ] Stage 5: Background jobs, file uploads and notifications
 - [ ] Stage 6: Observability, microservices and event streaming
 - [ ] Stage 7: Scaling and cloud deployment

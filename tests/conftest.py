@@ -1,6 +1,7 @@
 from collections.abc import Callable, Iterator
 from typing import Any
 
+import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 from pwdlib import PasswordHash
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 import app.models
 from app.ai.embeddings import FakeEmbedder, get_embedder
 from app.core import security
+from app.core.cache import Cache, get_cache
 from app.core.config import settings
 from app.core.security import create_access_token
 from app.db.base import Base
@@ -73,6 +75,9 @@ def client(db: Session) -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = override_get_db
     # Never download the real embedding model in tests.
     app.dependency_overrides[get_embedder] = FakeEmbedder
+    # A fresh in-memory Redis per test, so cached data never leaks between tests.
+    fake_cache = Cache(fakeredis.FakeRedis())
+    app.dependency_overrides[get_cache] = lambda: fake_cache
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
