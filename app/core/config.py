@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     db_pool_size: int = 5
     db_max_overflow: int = 10
     db_pool_timeout: float = 5.0
+    # Redis cache (Day 18). If Redis is down the API still works, just slower.
+    redis_url: str = "redis://localhost:6379/0"
+    cache_enabled: bool = True
+    cache_ttl_seconds: int = 30  # job lists and job pages
+    embedding_cache_ttl_seconds: int = 86_400  # a query's vector never changes
+
     # Requests beyond the pool size wait this long for a turn, then get 503.
     request_queue_seconds: float = 10.0
 

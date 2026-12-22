@@ -12,9 +12,12 @@ import re
 import threading
 from collections.abc import Sequence
 from functools import lru_cache
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from app.core.config import settings
+
+if TYPE_CHECKING:
+    from app.core.cache import Cache
 
 EMBEDDING_DIM = 384  # fixed by the model; the database column has the same size
 
@@ -99,3 +102,26 @@ def get_embedder() -> Embedder:
     if settings.embedding_provider == "fake":
         return FakeEmbedder()
     return _fastembedder(settings.embedding_model)
+
+
+class CachedEmbedder:
+    """Wraps an embedder so the vector for a search query is computed once per
+    query text, then served from Redis. Popular searches ("python",
+    "remote") repeat constantly, and embedding costs CPU every time."""
+
+    def __init__(self, inner: Embedder, cache: "Cache") -> None:
+        self.inner = inner
+        self.cache = cache
+        self.model = inner.model
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        return self.inner.embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        digest = hashlib.sha256(text.strip().lower().encode()).hexdigest()
+        vector, _ = self.cache.get_or_compute(
+            f"emb:{self.model}:{digest}",
+            settings.embedding_cache_ttl_seconds,
+            lambda: self.inner.embed_query(text),
+        )
+        return vector
