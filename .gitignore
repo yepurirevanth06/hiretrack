@@ -11,3 +11,6 @@ wheels/
 .env
 
 .coverage
+
+# eval run reports (generated)
+evals/reports/
