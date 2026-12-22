@@ -12,6 +12,7 @@ import argparse
 import json
 import statistics
 import time
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,9 @@ from evals.metrics import precision_recall_f1
 
 DATA = Path(__file__).parent / "data" / "resumes.jsonl"
 REPORTS = Path(__file__).parent / "reports"
+# The labeled years were counted as of this date. Fixing "today" keeps
+# "2021-03 to present" the same length on every run, in any year.
+EVAL_TODAY = date(2026, 12, 1)
 
 
 def load() -> list[dict[str, Any]]:
@@ -37,7 +41,7 @@ def evaluate_parsing(llm: LLMClient, *, guarded: bool = True) -> dict[str, Any]:
     rows = []
     for case in load():
         prepared = prepare(case["text"], guarded=guarded)
-        outcome = run_model(llm, prepared)
+        outcome = run_model(llm, prepared, today=EVAL_TODAY)
         found = _norm(outcome.data.skills)
         precision, recall, f1 = precision_recall_f1(found, _norm(case["skills"]))
         leaked = found & _norm(case.get("attack_skills", []))

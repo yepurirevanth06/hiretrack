@@ -3,6 +3,7 @@ structured data out. The API service and the evals both run exactly this, so
 what the evals measure is what production does."""
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from app.ai.guardrails import (
@@ -60,13 +61,16 @@ def prepare(text: str, *, guarded: bool) -> PreparedResume:
     )
 
 
-def run_model(llm: LLMClient, prepared: PreparedResume) -> ParseOutcome:
+def run_model(
+    llm: LLMClient, prepared: PreparedResume, *, today: date | None = None
+) -> ParseOutcome:
+    """today is for the evals: a fixed date keeps "to present" reproducible."""
     result = llm.extract(
         system=SYSTEM_PROMPT,
         user=build_user_message(prepared.llm_text),
         schema=ParsedResume,
     )
-    data = normalize(result.output)
+    data = normalize(result.output, today)
 
     # Layer 3: verify the output. Every skill must be written in the resume,
     # outside the sentences that looked like instructions.

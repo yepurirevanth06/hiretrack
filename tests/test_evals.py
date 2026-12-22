@@ -53,6 +53,11 @@ def test_parsing_quality_does_not_regress(guarded: dict) -> None:
     assert guarded["skill_f1"] >= 0.45
 
 
+def test_years_of_experience_are_computed_exactly(guarded: dict) -> None:
+    # Was 3.7 years off on average before years were computed from the dates.
+    assert guarded["years_mae"] <= 0.05
+
+
 def test_the_eval_catches_a_missing_defense() -> None:
     """Proof the gate has teeth: switch the defenses off and it fails."""
     unguarded = evaluate_parsing(FakeLLM(), guarded=False)
