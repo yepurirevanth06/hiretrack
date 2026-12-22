@@ -1,0 +1,17 @@
+Jordan Lee
+Backend Software Engineer
+
+Experience
+Software Engineer, Northwind Payments (2022-06 to present)
+- Built REST APIs in Python with FastAPI and PostgreSQL serving 2M requests a day.
+- Moved slow report generation to background workers with Redis, cutting p95 latency by 70%.
+- Containerized services with Docker and deployed them on AWS ECS with GitHub Actions.
+
+Software Engineering Intern, Contoso Health (2021-05 to 2021-12)
+- Wrote data validation jobs in Python and SQL for clinical records.
+
+Education
+M.S. Computer Science, 2024
+
+Skills
+Python, FastAPI, Django, PostgreSQL, Redis, Docker, AWS, Kubernetes, pytest, SQL

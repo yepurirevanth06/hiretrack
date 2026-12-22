@@ -58,7 +58,7 @@ Request -> Route (HTTP only) -> Service (business rules, transactions) -> Reposi
 
 ## AI
 
-- **Resume parsing:** `POST /me/resumes/{id}/parse` takes a PDF or text resume and uses Claude (`claude-haiku-5-5`) with structured outputs to extract skills, experience and education into a validated schema.
+- **Resume parsing:** `POST /me/resumes/{id}/parse` takes a PDF or text resume, and a background worker uses Claude (`claude-haiku-5-5`) with structured outputs to extract skills, experience and education into a validated schema (see [Background jobs](#background-jobs)).
 - **Provider interface:** services depend on a small `LLMClient` protocol, not the SDK. Tests use a deterministic `FakeLLM`, so CI needs no API key and costs nothing; one test runs the real SDK against a mocked HTTP transport.
 - **Never trust model output:** results are normalized (deduplicated skills, clamped numbers, length limits) before they are stored.
 - **No paying twice:** results are cached by a SHA-256 hash of the resume text plus model and prompt version, so identical text never reaches the LLM again.
@@ -156,6 +156,40 @@ Measured locally on **1,000,000 jobs and 300,050 applications** using `EXPLAIN A
 | Candidate's applications | 56 queries, ~22 ms | 2 queries, ~7 ms | Eager loading (fixed N+1) |
 | First page of open jobs | ~10 ms | ~5 ms | Total count made opt-in |
 
+## Background jobs
+
+Resume parsing waits seconds for an LLM, and the LLM can be down. So the
+upload only checks the file and queues a task: `POST /me/resumes/{id}/parse`
+answers `202 Accepted` in about 15 ms with a task to poll at `GET /tasks/{id}`,
+and a separate worker process (`uv run python -m app.worker`) does the parsing.
+
+- **Postgres is the queue** (`app/tasks/queue.py`). The task is inserted in the
+  same transaction as the request's other writes, so there's no window where
+  the database and a separate broker disagree (work lost, or work for data that
+  was rolled back). Workers claim tasks with `FOR UPDATE SKIP LOCKED`, so many
+  workers take different tasks without blocking each other.
+- **At-least-once delivery:** a claim is a lease. If a worker crashes, its lease
+  expires and another worker takes the task, so handlers are idempotent
+  (re-parsing replaces the one profile). A worker that lost its lease can't
+  overwrite the new owner's result.
+- **Retries with exponential backoff and full jitter** (up to 5, 10, 20, 40 s,
+  capped at 10 minutes). Errors retrying can't fix, such as a resume deleted
+  while queued, go straight to the dead-letter state.
+- **Dead letters:** after 5 attempts a task is `dead` and keeps its input;
+  `uv run python -m app.worker retry-dead` requeues them once the cause is
+  fixed. A task whose worker dies on every attempt (a poison message) ends up
+  dead too, because crashed attempts count.
+- **Idempotency-Key header:** a client that retries a timed-out upload gets the
+  same task back instead of paying for a second parse (`INSERT ... ON CONFLICT`).
+- **Graceful shutdown:** on SIGTERM a worker finishes the task in hand, then
+  exits. Resume text is deleted from the task once it succeeds.
+
+Tested end to end with a wrong API key on the worker: the upload was accepted,
+failed 4 times with growing waits, and succeeded on attempt 5 once a worker
+with a working key started. Before, that outage was a 503 the user had to
+retry by hand. `uv run python -m scripts.parse_demo` shows the timing against
+a running API and worker.
+
 ## Running locally
 
 Requirements: Docker and [uv](https://docs.astral.sh/uv/).
@@ -166,6 +200,7 @@ cp .env.example .env
 uv sync
 uv run alembic upgrade head
 uv run fastapi dev app/main.py
+uv run python -m app.worker        # in a second terminal: background tasks
 ```
 
 API docs: http://localhost:8000/docs
@@ -177,7 +212,7 @@ docker compose exec db psql -U hiretrack -d hiretrack -c "CREATE DATABASE hiretr
 uv run pytest --cov=app
 ```
 
-304 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
+320 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
 
 ## Roadmap
 
@@ -185,6 +220,6 @@ uv run pytest --cov=app
 - [x] Stage 2: Security: authentication, authorization, multi-tenancy, refresh token rotation, audit log, row-level security, CORS, security headers
 - [x] Stage 3: AI: resume parsing with Claude, semantic search with pgvector, candidate matching, prompt injection defenses, evals
 - [x] Stage 4: Performance under load: load testing, deadlock and overload fixes, Redis caching, rate limiting, multiple workers ([write-up](docs/performance.md))
-- [ ] Stage 5: Background jobs, file uploads and notifications
+- [ ] Stage 5: Background jobs, file uploads and notifications (in progress). Done: Postgres job queue with retries, leases and dead letters for resume parsing
 - [ ] Stage 6: Observability, microservices and event streaming
 - [ ] Stage 7: Scaling and cloud deployment

@@ -7,6 +7,7 @@ from app.models.job import Job
 from app.models.refresh_token import RefreshToken
 from app.models.resume import Resume
 from app.models.resume_profile import ResumeProfile
+from app.models.task import Task
 from app.models.user import User
 
 __all__ = [
@@ -18,5 +19,6 @@ __all__ = [
     "RefreshToken",
     "Resume",
     "ResumeProfile",
+    "Task",
     "User",
 ]

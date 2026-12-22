@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     register_ip_limit: int = 10  # new accounts per hour from one address
     resume_parse_limit: int = 10  # AI resume parses per user per hour
 
+    # Background tasks (Day 21): a Postgres-backed queue and worker.
+    task_max_attempts: int = 5  # then the task is dead-lettered
+    task_lease_seconds: int = 300  # a crashed worker's task is retried after this
+    task_backoff_base_seconds: float = 5.0  # retries wait up to 5, 10, 20, 40 s...
+    task_backoff_max_seconds: float = 600.0  # ...but never more than 10 minutes
+    worker_poll_seconds: float = 1.0  # how often an idle worker checks for work
+
     # Requests beyond the pool size wait this long for a turn, then get 503.
     request_queue_seconds: float = 10.0
 

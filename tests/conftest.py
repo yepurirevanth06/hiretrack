@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 
 import app.models
 from app.ai.embeddings import FakeEmbedder, get_embedder
+from app.ai.fake import FakeLLM
+from app.ai.llm import get_llm
 from app.core import security
 from app.core.cache import Cache, get_cache
 from app.core.config import settings
@@ -21,6 +23,9 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.db.tenant import BYPASS_KEY, TENANT_KEY, reapply
 from app.main import app
+from app.models import Task
+from app.tasks.handlers import TaskDeps
+from app.worker import process_next
 
 # Argon2 is deliberately slow. Tests use the cheapest valid settings so the
 # suite stays fast. Never do this outside tests.
@@ -86,6 +91,55 @@ def client(db: Session) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def run_tasks(db: Session) -> Callable[[], list[Task]]:
+    """Plays the background worker: runs every task that's due, in the test's
+    transaction, with whatever LLM the test installed. Returns the tasks run."""
+
+    def run() -> list[Task]:
+        deps = TaskDeps(
+            llm=app.dependency_overrides.get(get_llm, FakeLLM),
+            embedder=FakeEmbedder,
+        )
+        processed = []
+        db.info[BYPASS_KEY] = False  # the worker runs under RLS, like requests
+        try:
+            while (task := process_next(db, "test-worker", deps)) is not None:
+                processed.append(task)
+        finally:
+            db.rollback()
+            db.info.pop(TENANT_KEY, None)
+            db.info[BYPASS_KEY] = True
+        return processed
+
+    return run
+
+
+@pytest.fixture
+def parse(run_tasks: Callable[[], list[Task]]) -> Callable[..., dict[str, Any]]:
+    """Upload a resume for parsing, let the worker run, return the profile."""
+
+    def _parse(
+        client: TestClient, user: dict[str, Any], resume: dict[str, Any], text: str
+    ) -> dict[str, Any]:
+        response = client.post(
+            f"/me/resumes/{resume['id']}/parse",
+            files={"file": ("resume.txt", text.encode(), "text/plain")},
+            headers=user["headers"],
+        )
+        assert response.status_code == 202, response.text
+        [task] = run_tasks()
+        assert task.status == "succeeded", task.last_error
+        profile = client.get(
+            f"/me/resumes/{resume['id']}/profile", headers=user["headers"]
+        )
+        assert profile.status_code == 200, profile.text
+        # Whether the cache answered is recorded on the task.
+        return {**profile.json(), "cached": task.result["cached"]}
+
+    return _parse
 
 
 def auth_headers(user: dict[str, Any]) -> dict[str, str]:
