@@ -81,7 +81,19 @@ worker thread pool and the database connection pool, made worse by sign-ins
 holding a connection during password hashing. Admission control capped at the
 pool size, releasing the connection before slow work, a bulkhead for Argon2
 and fail-fast 503s took it to 180 req/s with 0.5% errors and a 1.8 s p95. Full
-story in [loadtests/README.md](loadtests/README.md).
+story in [docs/performance.md](docs/performance.md) and
+[loadtests/README.md](loadtests/README.md).
+
+**Worker processes:** `WEB_CONCURRENCY=4 uv run fastapi run app/main.py` runs 4
+processes, one per core. Each has its own connection pool, so at startup every
+worker checks that workers x pool size fits in Postgres's `max_connections`
+and logs numbers that would fit if it doesn't; "too many clients" returns 503,
+not 500. Password-hashing slots are split across workers, and rate limits are
+shared through Redis, so 4 workers still allow exactly 5 guesses per account.
+On an M4 MacBook Air, 4 workers raised the ceiling from 597 to 1,065 req/s at
+3,000 users with errors down from 4.7% to 0.4%, and cut p95 from 780 ms to
+220 ms at 1,000 users. `uv run python -m loadtests.bench_workers` measures 1,
+2, 4 and 8 workers in one go.
 
 ## Caching
 
@@ -165,14 +177,14 @@ docker compose exec db psql -U hiretrack -d hiretrack -c "CREATE DATABASE hiretr
 uv run pytest --cov=app
 ```
 
-290 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
+304 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
 
 ## Roadmap
 
 - [x] Stage 1: Core API, data modeling, testing, query performance
 - [x] Stage 2: Security: authentication, authorization, multi-tenancy, refresh token rotation, audit log, row-level security, CORS, security headers
 - [x] Stage 3: AI: resume parsing with Claude, semantic search with pgvector, candidate matching, prompt injection defenses, evals
-- [ ] Stage 4: Performance under load (in progress). Done: load testing, overload fixes, Redis caching, rate limiting. Next: workers, pool tuning and a write-up
+- [x] Stage 4: Performance under load: load testing, deadlock and overload fixes, Redis caching, rate limiting, multiple workers ([write-up](docs/performance.md))
 - [ ] Stage 5: Background jobs, file uploads and notifications
 - [ ] Stage 6: Observability, microservices and event streaming
 - [ ] Stage 7: Scaling and cloud deployment

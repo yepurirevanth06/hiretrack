@@ -114,3 +114,21 @@ first hashes were still running, so 13 were checked instead of 5. Taking the
 slot atomically before hashing (and giving it back on success) closes that
 check-then-act race.
 
+## Day 20: worker processes
+
+```bash
+uv run python -m loadtests.bench_workers              # 1, 2, 4 and 8 workers
+uv run python -m loadtests.bench_workers --workers 8 --users 1000 --time 60s
+```
+
+It starts the API once per worker count (`WEB_CONCURRENCY=N`, rate limits
+off), runs Locust in 4 processes, samples `pg_stat_activity` for the peak
+number of connections, and adds a table to `loadtests/results/workers.md`.
+Server output for each run is in `loadtests/results/server-<workers>w-pool<size>+<overflow>-<users>u.log`; look there
+for the startup line `connection pools don't fit in Postgres` when
+workers x (DB_POOL_SIZE + DB_MAX_OVERFLOW) is more than Postgres allows.
+
+Two things it caught: a sampler that never ended its transaction kept reading
+the same `pg_stat_activity` snapshot, and "too many clients" errors came back
+as 500s because psycopg gives no SQLSTATE when the refusal happens at connect
+time. Details in [docs/performance.md](../docs/performance.md).
