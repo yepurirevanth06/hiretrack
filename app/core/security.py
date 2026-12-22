@@ -1,12 +1,15 @@
 import hashlib
+import os
 import secrets
+import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import jwt
 from pwdlib import PasswordHash
 
 from app.core.config import settings
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import OverloadedError, UnauthorizedError
 
 password_hasher = PasswordHash.recommended()
 
@@ -15,20 +18,41 @@ password_hasher = PasswordHash.recommended()
 _DUMMY_HASH = password_hasher.hash("dummy-password-for-timing")
 
 
+# A bulkhead: a fixed number of slots for password hashing. Without it, a
+# burst of sign-ins takes every CPU core and the whole API slows down; with
+# it, sign-ins queue (or get a quick 503) while everything else keeps working.
+_hash_slots = threading.BoundedSemaphore(
+    settings.password_hash_concurrency or max(1, (os.cpu_count() or 2) // 2)
+)
+
+
+def _limited[T](work: Callable[[], T]) -> T:
+    if not _hash_slots.acquire(timeout=settings.password_hash_wait_seconds):
+        raise OverloadedError("Too many sign-ins right now, please retry in a moment")
+    try:
+        return work()
+    finally:
+        _hash_slots.release()
+
+
 def hash_password(password: str) -> str:
-    return password_hasher.hash(password)
+    return _limited(lambda: password_hasher.hash(password))
 
 
 def verify_password(password: str, hashed: str | None) -> bool:
     if hashed is None:
-        password_hasher.verify(password, _DUMMY_HASH)
+        _limited(lambda: password_hasher.verify(password, _DUMMY_HASH))
         return False
-    return password_hasher.verify(password, hashed)
+    return _limited(lambda: password_hasher.verify(password, hashed))
 
 
-def create_access_token(user_id: int, role: str, *, expires_minutes: int | None = None) -> str:
+def create_access_token(
+    user_id: int, role: str, *, expires_minutes: int | None = None
+) -> str:
     now = datetime.now(UTC)
-    minutes = settings.access_token_minutes if expires_minutes is None else expires_minutes
+    minutes = (
+        settings.access_token_minutes if expires_minutes is None else expires_minutes
+    )
     payload = {
         "sub": str(user_id),
         "role": role,

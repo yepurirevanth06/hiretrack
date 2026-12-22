@@ -22,6 +22,12 @@ class ServiceUnavailableError(AppError):
     code = "service_unavailable"
 
 
+class OverloadedError(ServiceUnavailableError):
+    """Busy right now, not broken: the client should retry shortly."""
+
+    code = "overloaded"
+
+
 class InvalidTransitionError(AppError):
     status_code = 409
     code = "invalid_transition"
