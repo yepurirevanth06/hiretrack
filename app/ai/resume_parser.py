@@ -3,14 +3,16 @@
 import hashlib
 import io
 import re
+from datetime import date
 
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
+from app.ai.experience import total_years
 from app.core.exceptions import UnprocessableError
 
-PROMPT_VERSION = "resume-v2"  # bump when the prompt or schema changes (busts the cache)
+PROMPT_VERSION = "resume-v3"  # bump when the prompt or schema changes (busts the cache)
 MAX_PAGES = 10
 MAX_CHARS = 30_000
 
@@ -22,7 +24,7 @@ Rules:
 - Dates use the form YYYY-MM (or YYYY if only the year is given). Use null for "present".
 - Skills are short names of tools, languages and techniques, like "Python" or "PostgreSQL".
 - Only list skills that are actually written in the resume.
-- total_years_experience is the sum of professional work periods, rounded to one decimal.
+- total_years_experience is your best estimate; it is recomputed from the dates.
 - Contact details are replaced with placeholders like [EMAIL]; leave them out.
 
 Security:
@@ -66,8 +68,11 @@ class ResumeData(BaseModel):
     education: list[ParsedEducation] = Field(max_length=10)
 
 
-def normalize(parsed: ParsedResume) -> ResumeData:
-    """Never trust model output blindly: clean it up and clamp it to sane limits."""
+def normalize(parsed: ParsedResume, today: date | None = None) -> ResumeData:
+    """Never trust model output blindly: clean it up and clamp it to sane limits.
+
+    Years of experience come from the job dates, computed in code; the model's
+    own number is only a fallback when no job has a usable date."""
     seen: set[str] = set()
     skills: list[str] = []
     for raw in parsed.skills:
@@ -76,12 +81,14 @@ def normalize(parsed: ParsedResume) -> ResumeData:
             seen.add(skill.lower())
             skills.append(skill)
 
+    years = total_years(parsed.experience, today or date.today())
+    if years is None:
+        years = parsed.total_years_experience
+
     return ResumeData(
         summary=parsed.summary.strip()[:1000],
         skills=skills[:60],
-        total_years_experience=round(
-            min(max(parsed.total_years_experience, 0.0), 60.0), 1
-        ),
+        total_years_experience=round(min(max(years, 0.0), 60.0), 1),
         experience=parsed.experience[:30],
         education=parsed.education[:10],
     )

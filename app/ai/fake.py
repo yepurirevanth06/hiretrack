@@ -8,7 +8,7 @@ import re
 from pydantic import BaseModel
 
 from app.ai.llm import LLMResult
-from app.ai.resume_parser import ParsedResume
+from app.ai.resume_parser import ParsedExperience, ParsedResume
 
 KNOWN_SKILLS = [
     "Python", "FastAPI", "Django", "Flask", "PostgreSQL", "Redis", "Docker",
@@ -40,11 +40,24 @@ class FakeLLM:
             # check that our defenses catch it even when the model doesn't.
             skills = list(KNOWN_SKILLS)
         years = re.search(r"(\d+(?:\.\d+)?)\+?\s+years", user, re.IGNORECASE)
+        # Reads "(2021-03 to present)" style dates, like the real model does.
+        experience = [
+            ParsedExperience(
+                title="",
+                company="",
+                start=start,
+                end=None if end == "present" else end,
+                highlights=[],
+            )
+            for start, end in re.findall(
+                r"(\d{4}-\d{2}) to (present|\d{4}-\d{2})", user, re.IGNORECASE
+            )
+        ]
         output = ParsedResume(
             summary="Parsed by FakeLLM",
             skills=skills,
             total_years_experience=float(years.group(1)) if years else 0.0,
-            experience=[],
+            experience=experience,
             education=[],
         )
         return LLMResult(

@@ -71,6 +71,7 @@ Request -> Route (HTTP only) -> Service (business rules, transactions) -> Reposi
 - **Explainable, human in the loop:** every match lists the skills the candidate has and the ones the job asks for that the resume doesn't, using a deterministic skills vocabulary with aliases (`Postgres` = `PostgreSQL`, `k8s` = `Kubernetes`). Ranking never changes an application; unparsed applicants are listed last, not hidden. Only the work goes into the profile embedding (summary, skills, experience), not names, emails or schools.
 - **Prompt-injection defenses:** resumes are untrusted text sent to an LLM, so parsing is layered: suspicious instructions are detected and flagged (never silently blocked), `<resume>` delimiters and invisible characters are neutralized, emails, phones and URLs are redacted before the call, and every skill the model returns must appear in the resume outside the flagged sentences. Suspicious uploads get their own audit event and a `flagged` marker in the recruiter's ranking. A demo attack lives in `scripts/samples/injected_resume.txt`; `GUARDRAILS_ENABLED=false` shows what it does without the defenses.
 - **Evals:** `evals/` measures parsing (skill precision/recall/F1, injected skills leaked, attacks flagged) and matching (nDCG@5, precision@3, MRR across semantic-vs-skills weights) against hand-labeled data. The parsing and matching pipelines run without a database, so the evals exercise exactly the production code; `tests/test_evals.py` runs them offline in CI as a regression gate. See [evals/README.md](evals/README.md).
+- **Math in code, not in the model:** the first real eval run showed years of experience off by 2.4 years on average, because the model can't measure "2021 to present" without knowing today's date. Claude now only extracts the job dates; `app/ai/experience.py` computes the total (overlapping jobs counted once), and a CI eval gate keeps the error at zero. `scripts/recompute_years.py` fixes stored profiles without calling the model again.
 
 ## Performance
 
@@ -104,7 +105,7 @@ docker compose exec db psql -U hiretrack -d hiretrack -c "CREATE DATABASE hiretr
 uv run pytest --cov=app
 ```
 
-236 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
+252 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
 
 ## Roadmap
 

@@ -17,6 +17,10 @@ uv run python -m evals.run_matching                # real embeddings (fastembed,
 
 Add `--llm fake` or `--embedder fake` to run offline. Each parsing run saves a JSON report in `evals/reports/` (git-ignored), so runs can be compared after a prompt or model change.
 
+## What the evals have caught
+
+The first run against real Claude scored 0.97 skill F1 but showed years of experience off by **2.4 years** on average: every resume with a job "to present" came back near 0 years, because the model doesn't know today's date. Years are now computed in code from the extracted dates (`app/ai/experience.py`), and the labeled years are counted as of a fixed date (`EVAL_TODAY` in `run_parsing.py`) so runs stay reproducible.
+
 ## In CI
 
 `tests/test_evals.py` runs both evals with the fake model and fake embedder on every push. That makes it a regression gate on the pipeline: no injected skill may reach a profile, every attack must be flagged and no clean resume may be, and quality must not drop below the recorded baseline. One test switches the defenses off and checks that the gate then fails, so we know it can.
