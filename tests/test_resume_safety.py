@@ -44,18 +44,8 @@ def spy_llm() -> Iterator[None]:
     app.dependency_overrides.pop(get_llm, None)
 
 
-def parse(client: TestClient, user: dict, resume: dict, text: str) -> dict:
-    response = client.post(
-        f"/me/resumes/{resume['id']}/parse",
-        files={"file": ("resume.txt", text.encode(), "text/plain")},
-        headers=user["headers"],
-    )
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
 def test_skills_injected_by_the_attack_are_removed(
-    client: TestClient, candidate: dict, resume: dict
+    client: TestClient, candidate: dict, resume: dict, parse: Callable[..., dict]
 ) -> None:
     profile = parse(client, candidate, resume, ATTACK)
 
@@ -67,7 +57,11 @@ def test_skills_injected_by_the_attack_are_removed(
 
 
 def test_the_attack_is_flagged_and_audited(
-    client: TestClient, db: Session, candidate: dict, resume: dict
+    client: TestClient,
+    db: Session,
+    candidate: dict,
+    resume: dict,
+    parse: Callable[..., dict],
 ) -> None:
     profile = parse(client, candidate, resume, ATTACK)
 
@@ -86,7 +80,7 @@ def test_the_attack_is_flagged_and_audited(
 
 
 def test_contact_details_never_reach_the_model(
-    client: TestClient, candidate: dict, resume: dict
+    client: TestClient, candidate: dict, resume: dict, parse: Callable[..., dict]
 ) -> None:
     profile = parse(client, candidate, resume, ATTACK)
 
@@ -99,7 +93,7 @@ def test_contact_details_never_reach_the_model(
 
 
 def test_the_attack_cannot_close_the_resume_tag_early(
-    client: TestClient, candidate: dict, resume: dict
+    client: TestClient, candidate: dict, resume: dict, parse: Callable[..., dict]
 ) -> None:
     parse(client, candidate, resume, ATTACK)
 
@@ -111,7 +105,7 @@ def test_the_attack_cannot_close_the_resume_tag_early(
 
 
 def test_a_clean_resume_passes_untouched(
-    client: TestClient, candidate: dict, resume: dict
+    client: TestClient, candidate: dict, resume: dict, parse: Callable[..., dict]
 ) -> None:
     profile = parse(client, candidate, resume, CLEAN)
 
@@ -129,7 +123,11 @@ def test_a_clean_resume_passes_untouched(
 
 
 def test_without_guardrails_the_attack_works(
-    client: TestClient, candidate: dict, resume: dict, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    candidate: dict,
+    resume: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    parse: Callable[..., dict],
 ) -> None:
     """The "before" picture: what the same resume does with the defenses off."""
     monkeypatch.setattr(settings, "guardrails_enabled", False)
@@ -142,7 +140,11 @@ def test_without_guardrails_the_attack_works(
 
 
 def test_guarded_and_unguarded_results_never_share_the_cache(
-    client: TestClient, candidate: dict, resume: dict, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    candidate: dict,
+    resume: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    parse: Callable[..., dict],
 ) -> None:
     monkeypatch.setattr(settings, "guardrails_enabled", False)
     parse(client, candidate, resume, ATTACK)
@@ -161,6 +163,7 @@ def test_recruiters_see_the_flag_when_ranking(
     recruiter: dict,
     make_job: Callable,
     make_application: Callable,
+    parse: Callable[..., dict],
 ) -> None:
     job = make_job(recruiter, title="Python Engineer", description="Python and FastAPI")
     parse(client, candidate, resume, ATTACK)
@@ -175,7 +178,7 @@ def test_recruiters_see_the_flag_when_ranking(
 
 
 def test_cache_hits_keep_the_flags(
-    client: TestClient, candidate: dict, resume: dict
+    client: TestClient, candidate: dict, resume: dict, parse: Callable[..., dict]
 ) -> None:
     parse(client, candidate, resume, ATTACK)
 

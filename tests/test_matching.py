@@ -44,15 +44,6 @@ def jobs(recruiter: dict, make_job: Callable) -> dict[str, dict]:
     }
 
 
-def parse(client: TestClient, user: dict, resume: dict, text: str) -> None:
-    response = client.post(
-        f"/me/resumes/{resume['id']}/parse",
-        files={"file": ("resume.txt", text.encode(), "text/plain")},
-        headers=user["headers"],
-    )
-    assert response.status_code == 200, response.text
-
-
 def matches(client: TestClient, user: dict, resume: dict, **params: object):
     return client.get(
         "/me/job-matches",
@@ -62,7 +53,11 @@ def matches(client: TestClient, user: dict, resume: dict, **params: object):
 
 
 def test_parsing_also_stores_an_embedding(
-    client: TestClient, db: Session, candidate: dict, resume: dict
+    client: TestClient,
+    db: Session,
+    candidate: dict,
+    resume: dict,
+    parse: Callable[..., dict],
 ) -> None:
     parse(client, candidate, resume, PYTHON_RESUME)
 
@@ -76,7 +71,11 @@ def test_parsing_also_stores_an_embedding(
 
 
 def test_the_best_fitting_open_job_comes_first_with_an_explanation(
-    client: TestClient, candidate: dict, resume: dict, jobs: dict
+    client: TestClient,
+    candidate: dict,
+    resume: dict,
+    jobs: dict,
+    parse: Callable[..., dict],
 ) -> None:
     parse(client, candidate, resume, PYTHON_RESUME)
 
@@ -98,7 +97,11 @@ def test_the_best_fitting_open_job_comes_first_with_an_explanation(
 
 
 def test_closed_jobs_are_never_recommended(
-    client: TestClient, candidate: dict, resume: dict, jobs: dict
+    client: TestClient,
+    candidate: dict,
+    resume: dict,
+    jobs: dict,
+    parse: Callable[..., dict],
 ) -> None:
     parse(client, candidate, resume, PYTHON_RESUME)
 
@@ -108,7 +111,11 @@ def test_closed_jobs_are_never_recommended(
 
 
 def test_limit_caps_the_results(
-    client: TestClient, candidate: dict, resume: dict, jobs: dict
+    client: TestClient,
+    candidate: dict,
+    resume: dict,
+    jobs: dict,
+    parse: Callable[..., dict],
 ) -> None:
     parse(client, candidate, resume, PYTHON_RESUME)
 
@@ -130,6 +137,7 @@ def test_someone_elses_resume_returns_404(
     resume: dict,
     make_candidate: Callable,
     jobs: dict,
+    parse: Callable[..., dict],
 ) -> None:
     parse(client, candidate, resume, PYTHON_RESUME)
     stranger = make_candidate("stranger")
@@ -144,7 +152,12 @@ def test_recruiters_cannot_use_candidate_matches(
 
 
 def test_profiles_parsed_before_embeddings_existed_still_match(
-    client: TestClient, db: Session, candidate: dict, resume: dict, jobs: dict
+    client: TestClient,
+    db: Session,
+    candidate: dict,
+    resume: dict,
+    jobs: dict,
+    parse: Callable[..., dict],
 ) -> None:
     parse(client, candidate, resume, PYTHON_RESUME)
     profile = db.scalar(
@@ -167,6 +180,7 @@ def applicants(
     make_candidate: Callable,
     make_resume: Callable,
     make_application: Callable,
+    parse: Callable[..., dict],
 ) -> dict[str, dict]:
     people = {}
     for name, text in (

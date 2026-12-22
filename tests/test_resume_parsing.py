@@ -11,7 +11,7 @@ from app.ai.llm import LLMResult, get_llm
 from app.ai.resume_parser import ParsedResume, normalize
 from app.core.exceptions import AIUnavailableError
 from app.main import app
-from app.models import AuditEvent, ResumeProfile
+from app.models import AuditEvent, ResumeProfile, Task
 
 RESUME_TEXT = (
     "Jane Doe, Backend Engineer\n"
@@ -67,13 +67,35 @@ def upload(
     )
 
 
-def test_parsing_returns_structured_data(
-    client: TestClient, llm: FakeLLM, candidate: dict, resume: dict
-) -> None:
-    response = upload(client, candidate, resume["id"])
+@pytest.fixture
+def parsed(
+    client: TestClient, run_tasks: Callable[[], list[Task]]
+) -> Callable[..., dict]:
+    """Upload, let the worker run, and return the stored profile."""
 
-    assert response.status_code == 200, response.text
-    body = response.json()
+    def _parsed(
+        user: dict,
+        resume_id: int,
+        content: bytes = RESUME_TEXT.encode(),
+        content_type: str = "text/plain",
+    ) -> dict:
+        response = upload(client, user, resume_id, content, content_type)
+        assert response.status_code == 202, response.text
+        [task] = run_tasks()
+        assert task.status == "succeeded", task.last_error
+        profile = client.get(
+            f"/me/resumes/{resume_id}/profile", headers=user["headers"]
+        )
+        return {**profile.json(), "cached": task.result["cached"]}
+
+    return _parsed
+
+
+def test_parsing_returns_structured_data(
+    llm: FakeLLM, candidate: dict, resume: dict, parsed: Callable[..., dict]
+) -> None:
+    body = parsed(candidate, resume["id"])
+
     assert body["data"]["skills"] == [
         "Python",
         "FastAPI",
@@ -87,16 +109,15 @@ def test_parsing_returns_structured_data(
 
 
 def test_a_pdf_resume_is_read(
-    client: TestClient, llm: FakeLLM, candidate: dict, resume: dict
+    llm: FakeLLM, candidate: dict, resume: dict, parsed: Callable[..., dict]
 ) -> None:
     pdf = make_pdf(
         ["Jane Doe", "3 years with Java and Spring Boot", "Also Kafka and Redis"]
     )
 
-    response = upload(client, candidate, resume["id"], pdf, "application/pdf")
+    profile = parsed(candidate, resume["id"], pdf, "application/pdf")
 
-    assert response.status_code == 200, response.text
-    assert set(response.json()["data"]["skills"]) == {
+    assert set(profile["data"]["skills"]) == {
         "Java",
         "Spring Boot",
         "Kafka",
@@ -104,13 +125,22 @@ def test_a_pdf_resume_is_read(
     }
 
 
-def test_the_profile_can_be_fetched_after_parsing(
-    client: TestClient, llm: FakeLLM, candidate: dict, resume: dict
+def test_the_profile_appears_once_the_worker_has_run(
+    client: TestClient,
+    llm: FakeLLM,
+    candidate: dict,
+    resume: dict,
+    run_tasks: Callable[[], list[Task]],
 ) -> None:
     url = f"/me/resumes/{resume['id']}/profile"
     assert client.get(url, headers=candidate["headers"]).status_code == 404
 
-    upload(client, candidate, resume["id"])
+    assert upload(client, candidate, resume["id"]).status_code == 202
+    # Accepted, not done: the request returned before the LLM was called.
+    assert llm.calls == 0
+    assert client.get(url, headers=candidate["headers"]).status_code == 404
+
+    run_tasks()
 
     response = client.get(url, headers=candidate["headers"])
     assert response.status_code == 200
@@ -123,12 +153,13 @@ def test_identical_text_is_never_sent_to_the_llm_twice(
     candidate: dict,
     make_resume: Callable,
     resume: dict,
+    parsed: Callable[..., dict],
 ) -> None:
     second_resume = make_resume(candidate, name="Copy", file_hash="b" * 64)
 
-    first = upload(client, candidate, resume["id"]).json()
-    again = upload(client, candidate, resume["id"]).json()
-    other = upload(client, candidate, second_resume["id"]).json()
+    first = parsed(candidate, resume["id"])
+    again = parsed(candidate, resume["id"])
+    other = parsed(candidate, second_resume["id"])
 
     assert llm.calls == 1
     assert again["cached"] is True
@@ -138,11 +169,14 @@ def test_identical_text_is_never_sent_to_the_llm_twice(
 
 
 def test_reparsing_replaces_the_previous_profile(
-    client: TestClient, db: Session, llm: FakeLLM, candidate: dict, resume: dict
+    db: Session,
+    llm: FakeLLM,
+    candidate: dict,
+    resume: dict,
+    parsed: Callable[..., dict],
 ) -> None:
-    upload(client, candidate, resume["id"])
-    upload(
-        client,
+    parsed(candidate, resume["id"])
+    parsed(
         candidate,
         resume["id"],
         b"Now 9 years of Kubernetes and Terraform work. " * 3,
@@ -156,9 +190,13 @@ def test_reparsing_replaces_the_previous_profile(
 
 
 def test_parsing_is_recorded_in_the_audit_log(
-    client: TestClient, db: Session, llm: FakeLLM, candidate: dict, resume: dict
+    db: Session,
+    llm: FakeLLM,
+    candidate: dict,
+    resume: dict,
+    parsed: Callable[..., dict],
 ) -> None:
-    upload(client, candidate, resume["id"])
+    parsed(candidate, resume["id"])
 
     event = db.scalar(select(AuditEvent).where(AuditEvent.action == "resume.parsed"))
     assert event is not None
@@ -168,8 +206,9 @@ def test_parsing_is_recorded_in_the_audit_log(
 
 
 def test_no_database_transaction_is_open_during_the_llm_call(
-    client: TestClient, db: Session, candidate: dict, resume: dict
+    db: Session, candidate: dict, resume: dict, parsed: Callable[..., dict]
 ) -> None:
+    """Still true in the worker: a slow LLM call mustn't hold a connection."""
     seen: list[bool] = []
 
     class SpyLLM(FakeLLM):
@@ -179,7 +218,7 @@ def test_no_database_transaction_is_open_during_the_llm_call(
 
     app.dependency_overrides[get_llm] = SpyLLM
     try:
-        assert upload(client, candidate, resume["id"]).status_code == 200
+        parsed(candidate, resume["id"])
     finally:
         app.dependency_overrides.pop(get_llm, None)
 
@@ -225,21 +264,31 @@ def test_bad_files_are_rejected_before_calling_the_llm(
     assert llm.calls == 0
 
 
-def test_an_ai_outage_returns_503_and_saves_nothing(
-    client: TestClient, db: Session, candidate: dict, resume: dict
+def test_an_ai_outage_is_retried_later_and_saves_nothing(
+    client: TestClient,
+    db: Session,
+    candidate: dict,
+    resume: dict,
+    run_tasks: Callable[[], list[Task]],
 ) -> None:
+    """Before Day 21 an outage was a 503 the user had to retry by hand. Now the
+    upload is accepted and the worker retries with backoff."""
+
     class DownLLM(FakeLLM):
         def extract(self, **kwargs: Any) -> LLMResult:  # type: ignore[override]
             raise AIUnavailableError("AI provider is unreachable")
 
     app.dependency_overrides[get_llm] = DownLLM
     try:
-        response = upload(client, candidate, resume["id"])
+        assert upload(client, candidate, resume["id"]).status_code == 202
+        [task] = run_tasks()
     finally:
         app.dependency_overrides.pop(get_llm, None)
 
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "ai_unavailable"
+    assert task.status == "queued"
+    assert task.attempts == 1
+    assert "AIUnavailableError" in task.last_error
+    assert task.run_at > task.created_at  # waits before trying again
     assert db.scalar(select(ResumeProfile)) is None
 
 

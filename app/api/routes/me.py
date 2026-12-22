@@ -1,26 +1,26 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, Header, Query, Response, UploadFile, status
 
 from app.ai.embeddings import Embedder, get_embedder
-from app.ai.llm import LLMClient, get_llm
 from app.api.deps import CurrentCandidate, DbSession
 from app.api.responses import AUTH_ERRORS, error
 from app.core.exceptions import PayloadTooLargeError
 from app.core.rate_limit import RateLimiter, get_rate_limiter
-from app.models import Resume
+from app.models import Resume, Task
 from app.schemas.application import ApplicationDetail
 from app.schemas.job import JobRead
 from app.schemas.matching import JobMatch, MatchExplanation
 from app.schemas.resume import ResumeCreate, ResumeRead
 from app.schemas.resume_profile import ResumeProfileRead
+from app.schemas.task import TaskRead
 from app.services.application_service import ApplicationService
 from app.services.candidate_service import CandidateService
 from app.services.matching_service import MatchingService
 from app.services.resume_ai_service import ResumeAIService
+from app.tasks import queue
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB is plenty for a text resume
-LLM = Annotated[LLMClient, Depends(get_llm)]
 EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -53,15 +53,15 @@ def list_my_applications(
 
 @router.post(
     "/resumes/{resume_id}/parse",
-    response_model=ResumeProfileRead,
+    response_model=TaskRead,
+    status_code=status.HTTP_202_ACCEPTED,
     responses={
         **AUTH_ERRORS,
         **error(404, "Resume not found"),
         **error(413, "File too large"),
         **error(422, "Unreadable file"),
         **error(429, "Hourly parsing limit reached"),
-        **error(502, "AI returned an unusable answer"),
-        **error(503, "AI service unavailable"),
+        **error(503, "Rate limiter unavailable"),
     },
 )
 def parse_my_resume(
@@ -69,24 +69,33 @@ def parse_my_resume(
     file: UploadFile,
     db: DbSession,
     user: CurrentCandidate,
-    llm: LLM,
-    embedder: EmbedderDep,
     limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     response: Response,
-) -> ResumeProfileRead:
-    """Upload the resume file (PDF or text). An LLM extracts skills, experience and
-    education into structured data. Limited per user per hour, since every parse
-    is a paid AI call."""
+    idempotency_key: Annotated[str | None, Header(max_length=100)] = None,
+) -> Task:
+    """Upload the resume file (PDF or text) to be parsed in the background.
+
+    Returns 202 right away with a task to poll at `GET /tasks/{id}`; a worker
+    has an LLM extract skills, experience and education, retrying if the AI
+    provider is down, and the result appears at `GET /me/resumes/{id}/profile`.
+    The file is checked first, so a bad file still fails here, immediately.
+    Send an `Idempotency-Key` header to make retries of this request safe.
+    Limited per user per hour, since every parse is a paid AI call."""
     response.headers.update(limiter.hit("resume_parse", str(user.id)).headers())
     content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise PayloadTooLargeError("Resume files can be at most 2 MB")
-    profile, cached = ResumeAIService(db, llm, embedder).parse(
-        resume_id, user, content, file.content_type
+    text = ResumeAIService(db).read_upload(resume_id, user, content, file.content_type)
+    task, _ = queue.enqueue(
+        db,
+        kind="parse_resume",
+        payload={"resume_id": resume_id, "text": text},
+        user_id=user.id,
+        idempotency_key=idempotency_key,
     )
-    return ResumeProfileRead.model_validate(profile).model_copy(
-        update={"cached": cached}
-    )
+    db.commit()
+    response.headers["Location"] = f"/tasks/{task.id}"
+    return task
 
 
 @router.get(

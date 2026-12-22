@@ -29,12 +29,19 @@ class ResumeAIService:
         self.profiles = ResumeProfileRepository(db)
         self.audit = AuditRepository(db)
 
-    def parse(
+    def read_upload(
         self, resume_id: int, user: User, file: bytes, content_type: str | None
-    ) -> tuple[ResumeProfile, bool]:
-        """Returns the stored profile and whether it came from the cache."""
+    ) -> str:
+        """The checks that can fail fast, done while the user waits: the resume
+        is theirs and the file is readable. The slow part (the LLM) runs later
+        in a worker, from the text returned here."""
         self._own_resume(resume_id, user)
-        text = extract_text(file, content_type)
+        return extract_text(file, content_type)
+
+    def parse_text(self, resume_id: int, user: User, text: str) -> tuple[ResumeProfile, bool]:
+        """Safe to run twice for the same input (the queue delivers at least
+        once): it replaces the resume's one profile instead of adding another."""
+        self._own_resume(resume_id, user)
         # Guarded and unguarded runs get different versions, so they never
         # share cache entries.
         prepared = prepare(text, guarded=settings.guardrails_enabled)

@@ -285,7 +285,7 @@ def test_ai_parsing_is_capped_per_user_per_hour(
     remaining = []
     for n in range(10):
         response = parse(client, alice, resume["id"], n)
-        assert response.status_code == 200, response.text
+        assert response.status_code == 202, response.text
         remaining.append(int(response.headers["RateLimit-Remaining"]))
     assert remaining == list(range(9, -1, -1))
 
@@ -295,7 +295,7 @@ def test_ai_parsing_is_capped_per_user_per_hour(
     assert int(refused.headers["Retry-After"]) > 0
 
     # Alice's limit is hers alone.
-    assert parse(client, bob, make_resume(bob)["id"], 0).status_code == 200
+    assert parse(client, bob, make_resume(bob)["id"], 0).status_code == 202
 
 
 def test_ai_parsing_stops_when_the_limiter_is_down(

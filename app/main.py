@@ -7,7 +7,16 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
-from app.api.routes import applications, auth, candidates, companies, health, jobs, me
+from app.api.routes import (
+    applications,
+    auth,
+    candidates,
+    companies,
+    health,
+    jobs,
+    me,
+    tasks,
+)
 from app.core.config import settings
 from app.core.exceptions import AppError, OverloadedError, RateLimitedError
 from app.core.middleware import ConcurrencyLimit, add_security_headers
@@ -113,3 +122,4 @@ app.include_router(jobs.router)
 app.include_router(candidates.router)
 app.include_router(applications.router)
 app.include_router(me.router)
+app.include_router(tasks.router)
