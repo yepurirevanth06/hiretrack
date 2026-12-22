@@ -1,17 +1,37 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.api.routes import applications, auth, candidates, companies, health, jobs, me
 from app.core.config import settings
 from app.core.exceptions import AppError, OverloadedError, RateLimitedError
 from app.core.middleware import ConcurrencyLimit, add_security_headers
+from app.db.capacity import check_connection_budget
+from app.db.session import engine
 
 RETRY_AFTER_SECONDS = 2
+TOO_MANY_CONNECTIONS = "53300"  # Postgres: "sorry, too many clients already"
+OVERLOADED_BODY = {
+    "error": {
+        "code": "overloaded",
+        "message": "The service is busy, please retry in a moment",
+    }
+}
 
 
-app = FastAPI(title=settings.app_name)
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Runs in every worker: warns if all the workers' pools can't fit in Postgres.
+    check_connection_budget(engine)
+    yield
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
 
 app.middleware("http")(add_security_headers)
 app.middleware("http")(
@@ -56,14 +76,34 @@ async def handle_pool_timeout(request: Request, exc: PoolTimeoutError) -> JSONRe
     overload, not a bug: answer 503 with Retry-After instead of a 500."""
     return JSONResponse(
         status_code=503,
-        content={
-            "error": {
-                "code": "overloaded",
-                "message": "The service is busy, please retry in a moment",
-            }
-        },
+        content=OVERLOADED_BODY,
         headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
     )
+
+
+def _too_many_connections(exc: OperationalError) -> bool:
+    # Refused while connecting, psycopg raises a plain OperationalError with no
+    # SQLSTATE code (the load test found this), so check the message as well.
+    return getattr(exc.orig, "sqlstate", None) == TOO_MANY_CONNECTIONS or (
+        "too many clients" in str(exc.orig)
+    )
+
+
+@app.exception_handler(OperationalError)
+async def handle_operational_error(
+    request: Request, exc: OperationalError
+) -> JSONResponse:
+    """Postgres refused a new connection because every slot is taken (too many
+    workers x pool size). That's overload too: 503 + Retry-After, not a 500.
+    Any other database error is a real failure: re-raised, so it's logged with
+    its traceback and answered with a 500."""
+    if _too_many_connections(exc):
+        return JSONResponse(
+            status_code=503,
+            content=OVERLOADED_BODY,
+            headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        )
+    raise exc
 
 
 app.include_router(health.router)

@@ -9,8 +9,13 @@ class Settings(BaseSettings):
     app_name: str = "HireTrack"
     database_url: str
     db_echo: bool = False
+    # Worker processes. WEB_CONCURRENCY is also what `fastapi run` (uvicorn)
+    # reads for its worker count, so one variable sets both. Each worker has
+    # its own connection pool and hashing slots, so budgets divide by this.
+    web_concurrency: int = 1
+
     # Connection pool: at most pool_size + max_overflow connections per
-    # process. A request that can't get one waits pool_timeout seconds, then
+    # process (so workers x that in total). A request that can't get one waits pool_timeout seconds, then
     # fails. Load testing (Day 17) is how you find the right numbers; it also
     # showed that a 30 second wait is worse than failing fast with a 503.
     db_pool_size: int = 5
@@ -35,10 +40,10 @@ class Settings(BaseSettings):
     request_queue_seconds: float = 10.0
 
     # Argon2 is slow on purpose (that's what makes password guessing
-    # expensive), so only this many hashes run at once; 0 means one per CPU
-    # core. Extra sign-ins wait up to password_hash_wait_seconds (short, since a
+    # expensive), so only this many hashes run at once per worker; 0 means half
+    # the CPU cores shared across all workers. Extra sign-ins wait up to password_hash_wait_seconds (short, since a
     # waiting sign-in holds a worker thread), then get 503 with Retry-After.
-    password_hash_concurrency: int = 0  # 0 = half the CPU cores, at least 1
+    password_hash_concurrency: int = 0  # 0 = half the cores / workers, at least 1
     password_hash_wait_seconds: float = 1.0
 
     jwt_secret: str

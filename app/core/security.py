@@ -21,8 +21,16 @@ _DUMMY_HASH = password_hasher.hash("dummy-password-for-timing")
 # A bulkhead: a fixed number of slots for password hashing. Without it, a
 # burst of sign-ins takes every CPU core and the whole API slows down; with
 # it, sign-ins queue (or get a quick 503) while everything else keeps working.
+def hash_slots_per_worker(cpus: int | None, workers: int) -> int:
+    """Half the cores hash passwords, split across worker processes: with 8
+    workers each taking "half the cores", 10 cores would be asked to run 40
+    hashes at once and every other request would starve."""
+    return max(1, (cpus or 2) // 2 // max(workers, 1))
+
+
 _hash_slots = threading.BoundedSemaphore(
-    settings.password_hash_concurrency or max(1, (os.cpu_count() or 2) // 2)
+    settings.password_hash_concurrency
+    or hash_slots_per_worker(os.cpu_count(), settings.web_concurrency)
 )
 
 
