@@ -83,6 +83,10 @@ class AuthService:
 
     def authenticate(self, email: str, password: str) -> User:
         user = self.users.get_by_email(email.lower())
+        # Checking the password takes ~0.5 s of CPU. End the transaction first
+        # so this request isn't holding a pooled connection the whole time
+        # (Day 17's load test: 15 slow logins starved every other request).
+        self.db.commit()
         password_ok = verify_password(password, user.password_hash if user else None)
         if user is None or not password_ok or not user.is_active:
             raise UnauthorizedError("Incorrect email or password")

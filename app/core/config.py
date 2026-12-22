@@ -9,6 +9,22 @@ class Settings(BaseSettings):
     app_name: str = "HireTrack"
     database_url: str
     db_echo: bool = False
+    # Connection pool: at most pool_size + max_overflow connections per
+    # process. A request that can't get one waits pool_timeout seconds, then
+    # fails. Load testing (Day 17) is how you find the right numbers; it also
+    # showed that a 30 second wait is worse than failing fast with a 503.
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
+    db_pool_timeout: float = 5.0
+    # Requests beyond the pool size wait this long for a turn, then get 503.
+    request_queue_seconds: float = 10.0
+
+    # Argon2 is slow on purpose (that's what makes password guessing
+    # expensive), so only this many hashes run at once; 0 means one per CPU
+    # core. Extra sign-ins wait up to password_hash_wait_seconds (short, since a
+    # waiting sign-in holds a worker thread), then get 503 with Retry-After.
+    password_hash_concurrency: int = 0  # 0 = half the CPU cores, at least 1
+    password_hash_wait_seconds: float = 1.0
 
     jwt_secret: str
     jwt_algorithm: str = "HS256"

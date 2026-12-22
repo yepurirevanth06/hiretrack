@@ -73,6 +73,16 @@ Request -> Route (HTTP only) -> Service (business rules, transactions) -> Reposi
 - **Evals:** `evals/` measures parsing (skill precision/recall/F1, injected skills leaked, attacks flagged) and matching (nDCG@5, precision@3, MRR across semantic-vs-skills weights) against hand-labeled data. The parsing and matching pipelines run without a database, so the evals exercise exactly the production code; `tests/test_evals.py` runs them offline in CI as a regression gate. See [evals/README.md](evals/README.md).
 - **Math in code, not in the model:** the first real eval run showed years of experience off by 2.4 years on average, because the model can't measure "2021 to present" without knowing today's date. Claude now only extracts the job dates; `app/ai/experience.py` computes the total (overlapping jobs counted once), and a CI eval gate keeps the error at zero. `scripts/recompute_years.py` fixes stored profiles without calling the model again.
 
+## Performance under load
+
+Load tested with Locust (`loadtests/`). At 300 simulated users the first run
+collapsed to 4 req/s with 27% errors and a 31.7 s p95: a deadlock between the
+worker thread pool and the database connection pool, made worse by sign-ins
+holding a connection during password hashing. Admission control capped at the
+pool size, releasing the connection before slow work, a bulkhead for Argon2
+and fail-fast 503s took it to 180 req/s with 0.5% errors and a 1.8 s p95. Full
+story in [loadtests/README.md](loadtests/README.md).
+
 ## Performance
 
 Measured locally on **1,000,000 jobs and 300,050 applications** using `EXPLAIN ANALYZE`.
@@ -105,14 +115,14 @@ docker compose exec db psql -U hiretrack -d hiretrack -c "CREATE DATABASE hiretr
 uv run pytest --cov=app
 ```
 
-252 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
+258 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
 
 ## Roadmap
 
 - [x] Stage 1: Core API, data modeling, testing, query performance
 - [x] Stage 2: Security: authentication, authorization, multi-tenancy, refresh token rotation, audit log, row-level security, CORS, security headers
 - [x] Stage 3: AI: resume parsing with Claude, semantic search with pgvector, candidate matching, prompt injection defenses, evals
-- [ ] Stage 4: Caching, rate limiting and load testing
+- [ ] Stage 4: Performance under load (in progress). Done: load testing, overload fixes. Next: Redis caching, rate limiting
 - [ ] Stage 5: Background jobs, file uploads and notifications
 - [ ] Stage 6: Observability, microservices and event streaming
 - [ ] Stage 7: Scaling and cloud deployment
