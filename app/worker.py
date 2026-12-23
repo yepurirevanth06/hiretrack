@@ -28,6 +28,7 @@ from app.core.config import settings
 from app.db.session import SessionLocal
 from app.db.tenant import BYPASS_KEY, TENANT_KEY
 from app.models.task import Task
+from app.notifications.mailer import get_mailer
 from app.services.resume_upload_service import ResumeUploadService
 from app.storage import get_storage
 from app.tasks import queue
@@ -72,7 +73,7 @@ def process_next(db: Session, worker_id: str, deps: TaskDeps) -> Task | None:
 class Worker:
     def __init__(self, deps: TaskDeps | None = None) -> None:
         self.deps = deps or TaskDeps(
-            llm=get_llm, embedder=get_embedder, storage=get_storage
+            llm=get_llm, embedder=get_embedder, storage=get_storage, mailer=get_mailer
         )
         self.id = f"{socket.gethostname()}:{os.getpid()}"
         self.stopping = threading.Event()

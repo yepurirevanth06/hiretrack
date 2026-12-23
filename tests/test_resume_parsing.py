@@ -81,7 +81,8 @@ def parsed(
     ) -> dict:
         response = upload(client, user, resume_id, content, content_type)
         assert response.status_code == 202, response.text
-        [task] = run_tasks()
+        # Other tasks (notification emails) may run too; this is about parsing.
+        [task] = [t for t in run_tasks() if t.kind == "parse_resume"]
         assert task.status == "succeeded", task.last_error
         profile = client.get(
             f"/me/resumes/{resume_id}/profile", headers=user["headers"]

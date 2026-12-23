@@ -47,6 +47,17 @@ class Settings(BaseSettings):
     register_ip_limit: int = 10  # new accounts per hour from one address
     resume_parse_limit: int = 10  # AI resume parses per user per hour
 
+    # Email notifications (Day 23). Locally Mailpit from docker-compose catches
+    # everything (inbox at http://localhost:8025); nothing reaches real people.
+    email_enabled: bool = True
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_starttls: bool = False  # turn on for real providers
+    email_from: str = "HireTrack <no-reply@hiretrack.local>"
+    public_base_url: str = "http://localhost:8000"  # for links in emails
+
     # Background tasks (Day 21): a Postgres-backed queue and worker.
     task_max_attempts: int = 5  # then the task is dead-lettered
     task_lease_seconds: int = 300  # a crashed worker's task is retried after this

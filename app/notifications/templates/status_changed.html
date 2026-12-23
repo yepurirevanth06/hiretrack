@@ -1,0 +1,11 @@
+<!doctype html>
+<html>
+<body style="font-family: Arial, sans-serif; color: #1f2937; line-height: 1.5;">
+  <p>Hi {{ candidate_name }},</p>
+  <p>Your application for <strong>{{ job_title }}</strong> at {{ company_name }} has moved to:
+     <strong>{{ status_label }}</strong>.</p>
+  <p><a href="{{ base_url }}/applications/{{ application_id }}">See your application</a></p>
+  <p style="color: #6b7280; font-size: 12px;">You're getting this because you applied through HireTrack.
+     <a href="{{ unsubscribe_url }}">Stop these emails</a>.</p>
+</body>
+</html>

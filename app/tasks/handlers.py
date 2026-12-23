@@ -14,6 +14,8 @@ from app.db.tenant import set_tenant
 from app.models import Resume, User
 from app.models.resume import UploadStatus
 from app.models.task import Task
+from app.notifications import service as notifications
+from app.notifications.mailer import Mailer, PermanentEmailError
 from app.services.resume_ai_service import ResumeAIService
 from app.services.resume_upload_service import MAX_RESUME_BYTES
 from app.storage import ObjectStorage
@@ -30,6 +32,7 @@ class TaskDeps:
     llm: Callable[[], LLMClient]
     embedder: Callable[[], Embedder]
     storage: Callable[[], ObjectStorage]
+    mailer: Callable[[], Mailer]
 
 
 def parse_resume(db: Session, task: Task, deps: TaskDeps) -> dict[str, Any]:
@@ -60,6 +63,17 @@ def _text_from_storage(db: Session, resume_id: int, storage: ObjectStorage) -> s
     return extract_text(data, resume.content_type)
 
 
+def send_email(db: Session, task: Task, deps: TaskDeps) -> dict[str, Any]:
+    notification_id = task.payload["notification_id"]
+    try:
+        return notifications.deliver_email(db, notification_id, deps.mailer())
+    except PermanentEmailError as exc:  # a bad address: retrying gets the same "no"
+        db.rollback()
+        notifications.mark_failed(db, notification_id)
+        raise PermanentTaskError(str(exc)) from exc
+
+
 HANDLERS: dict[str, Callable[[Session, Task, TaskDeps], dict[str, Any]]] = {
     "parse_resume": parse_resume,
+    "send_email": send_email,
 }

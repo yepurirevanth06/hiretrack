@@ -1,0 +1,8 @@
+Hi,
+
+{{ candidate_name }} applied to {{ job_title }} at {{ company_name }}.
+
+Review the application: {{ base_url }}/applications/{{ application_id }}
+
+You're getting this because you recruit for {{ company_name }} on HireTrack.
+Stop these emails: {{ unsubscribe_url }}

@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Callable, Iterator
+from email.message import EmailMessage
 from typing import Any
 
 import boto3
@@ -120,8 +121,23 @@ def client(db: Session, storage: ObjectStorage) -> Iterator[TestClient]:
     app.dependency_overrides.clear()
 
 
+class FakeMailer:
+    """Collects emails instead of sending them."""
+
+    def __init__(self) -> None:
+        self.sent: list[EmailMessage] = []
+
+    def send(self, message: EmailMessage) -> None:
+        self.sent.append(message)
+
+
 @pytest.fixture
-def run_tasks(db: Session) -> Callable[[], list[Task]]:
+def mailbox() -> FakeMailer:
+    return FakeMailer()
+
+
+@pytest.fixture
+def run_tasks(db: Session, mailbox: FakeMailer) -> Callable[[], list[Task]]:
     """Plays the background worker: runs every task that's due, in the test's
     transaction, with whatever LLM the test installed. Returns the tasks run."""
 
@@ -130,6 +146,7 @@ def run_tasks(db: Session) -> Callable[[], list[Task]]:
             llm=app.dependency_overrides.get(get_llm, FakeLLM),
             embedder=FakeEmbedder,
             storage=app.dependency_overrides[get_storage],
+            mailer=lambda: mailbox,
         )
         processed = []
         db.info[BYPASS_KEY] = False  # the worker runs under RLS, like requests
@@ -158,7 +175,8 @@ def parse(run_tasks: Callable[[], list[Task]]) -> Callable[..., dict[str, Any]]:
             headers=user["headers"],
         )
         assert response.status_code == 202, response.text
-        [task] = run_tasks()
+        # Other tasks (notification emails) may run too; this is about parsing.
+        [task] = [t for t in run_tasks() if t.kind == "parse_resume"]
         assert task.status == "succeeded", task.last_error
         profile = client.get(
             f"/me/resumes/{resume['id']}/profile", headers=user["headers"]
