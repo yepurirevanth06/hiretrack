@@ -9,6 +9,7 @@ from app.core.exceptions import (
 )
 from app.models import Application, AuditEvent, User
 from app.models.enums import ApplicationStatus, JobStatus, UserRole
+from app.models.resume import UploadStatus
 from app.repositories.application_repository import ApplicationRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.job_repository import JobRepository
@@ -37,6 +38,7 @@ class ApplicationService:
             resume is None
             or resume.candidate_id != candidate_id
             or resume.deleted_at is not None
+            or resume.upload_status == UploadStatus.PENDING
         ):
             raise NotFoundError(f"Resume {resume_id} not found")
 

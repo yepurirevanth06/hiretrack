@@ -3,6 +3,7 @@
     uv run python -m app.worker              # run until Ctrl+C / SIGTERM
     uv run python -m app.worker stats        # how many tasks in each state
     uv run python -m app.worker retry-dead   # requeue dead tasks after a fix
+    uv run python -m app.worker cleanup-uploads  # uploads started a day ago, never completed
 
 Run as many as you like (on one machine or many): SKIP LOCKED gives each one
 different tasks. Stopping is graceful: a worker finishes the task in hand,
@@ -25,8 +26,10 @@ from app.ai.embeddings import get_embedder
 from app.ai.llm import get_llm
 from app.core.config import settings
 from app.db.session import SessionLocal
-from app.db.tenant import TENANT_KEY
+from app.db.tenant import BYPASS_KEY, TENANT_KEY
 from app.models.task import Task
+from app.services.resume_upload_service import ResumeUploadService
+from app.storage import get_storage
 from app.tasks import queue
 from app.tasks.handlers import HANDLERS, PermanentTaskError, TaskDeps
 
@@ -68,7 +71,9 @@ def process_next(db: Session, worker_id: str, deps: TaskDeps) -> Task | None:
 
 class Worker:
     def __init__(self, deps: TaskDeps | None = None) -> None:
-        self.deps = deps or TaskDeps(llm=get_llm, embedder=get_embedder)
+        self.deps = deps or TaskDeps(
+            llm=get_llm, embedder=get_embedder, storage=get_storage
+        )
         self.id = f"{socket.gethostname()}:{os.getpid()}"
         self.stopping = threading.Event()
 
@@ -96,7 +101,10 @@ class Worker:
 def main() -> None:
     parser = argparse.ArgumentParser(description="HireTrack background worker")
     parser.add_argument(
-        "command", nargs="?", default="run", choices=["run", "stats", "retry-dead"]
+        "command",
+        nargs="?",
+        default="run",
+        choices=["run", "stats", "retry-dead", "cleanup-uploads"],
     )
     args = parser.parse_args()
     logging.basicConfig(
@@ -107,10 +115,14 @@ def main() -> None:
         Worker().run()
         return
     with SessionLocal() as db:
+        db.info[BYPASS_KEY] = True  # maintenance commands run as the table owner
         if args.command == "stats":
             print(queue.stats(db) or "no tasks yet")
-        else:
+        elif args.command == "retry-dead":
             print(f"requeued {queue.retry_dead(db)} dead task(s)")
+        else:
+            removed = ResumeUploadService(db, get_storage()).cleanup_abandoned()
+            print(f"removed {removed} abandoned upload(s)")
 
 
 if __name__ == "__main__":

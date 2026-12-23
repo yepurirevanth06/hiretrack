@@ -8,11 +8,15 @@ from sqlalchemy.orm import Session
 
 from app.ai.embeddings import Embedder
 from app.ai.llm import LLMClient
-from app.core.exceptions import NotFoundError
+from app.ai.resume_parser import extract_text
+from app.core.exceptions import NotFoundError, UnprocessableError
 from app.db.tenant import set_tenant
-from app.models import User
+from app.models import Resume, User
+from app.models.resume import UploadStatus
 from app.models.task import Task
 from app.services.resume_ai_service import ResumeAIService
+from app.services.resume_upload_service import MAX_RESUME_BYTES
+from app.storage import ObjectStorage
 
 
 class PermanentTaskError(Exception):
@@ -25,6 +29,7 @@ class PermanentTaskError(Exception):
 class TaskDeps:
     llm: Callable[[], LLMClient]
     embedder: Callable[[], Embedder]
+    storage: Callable[[], ObjectStorage]
 
 
 def parse_resume(db: Session, task: Task, deps: TaskDeps) -> dict[str, Any]:
@@ -34,13 +39,25 @@ def parse_resume(db: Session, task: Task, deps: TaskDeps) -> dict[str, Any]:
     # Same row-level security context the request would have had.
     set_tenant(db, company_id=user.company_id, candidate_id=user.candidate_id)
     resume_id = task.payload["resume_id"]
+    service = ResumeAIService(db, deps.llm(), deps.embedder())
     try:
-        profile, cached = ResumeAIService(db, deps.llm(), deps.embedder()).parse_text(
-            resume_id, user, task.payload["text"]
-        )
-    except NotFoundError as exc:  # deleted while the task waited in the queue
+        text = task.payload.get("text")  # tasks from the deprecated upload carry it
+        if text is None:
+            text = _text_from_storage(db, resume_id, deps.storage())
+        profile, cached = service.parse_text(resume_id, user, text)
+    except (NotFoundError, UnprocessableError) as exc:
+        # Deleted while queued, or a file that can't be read: retrying won't help.
         raise PermanentTaskError(str(exc)) from exc
     return {"resume_id": resume_id, "profile_id": profile.id, "cached": cached}
+
+
+def _text_from_storage(db: Session, resume_id: int, storage: ObjectStorage) -> str:
+    resume = db.get(Resume, resume_id)
+    if resume is None or resume.upload_status != UploadStatus.UPLOADED:
+        raise NotFoundError(f"Resume {resume_id} has no stored file")
+    # A storage outage raises a boto error here, which is retried like any other.
+    data = storage.read(resume.file_key, MAX_RESUME_BYTES)
+    return extract_text(data, resume.content_type)
 
 
 HANDLERS: dict[str, Callable[[Session, Task, TaskDeps], dict[str, Any]]] = {

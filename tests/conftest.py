@@ -1,9 +1,13 @@
+import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
 
+import boto3
 import fakeredis
 import pytest
+from botocore.config import Config
 from fastapi.testclient import TestClient
+from moto import mock_aws
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy import create_engine
@@ -24,6 +28,7 @@ from app.db.session import get_db
 from app.db.tenant import BYPASS_KEY, TENANT_KEY, reapply
 from app.main import app
 from app.models import Task
+from app.storage import ObjectStorage, get_storage
 from app.tasks.handlers import TaskDeps
 from app.worker import process_next
 
@@ -64,8 +69,29 @@ def db() -> Iterator[Session]:
     connection.close()
 
 
+@pytest.fixture(scope="session")
+def s3_client() -> Iterator[Any]:
+    """An in-memory S3 (moto), started once: starting it per test is slow."""
+    with mock_aws():
+        yield boto3.client(
+            "s3",
+            region_name="us-east-1",
+            aws_access_key_id="test",
+            aws_secret_access_key="test",
+            config=Config(signature_version="s3v4"),  # what production signs with
+        )
+
+
 @pytest.fixture
-def client(db: Session) -> Iterator[TestClient]:
+def storage(s3_client: Any) -> ObjectStorage:
+    """A fresh, empty bucket for every test."""
+    bucket = f"test-{uuid.uuid4().hex[:12]}"
+    s3_client.create_bucket(Bucket=bucket)
+    return ObjectStorage(s3_client, bucket)
+
+
+@pytest.fixture
+def client(db: Session, storage: ObjectStorage) -> Iterator[TestClient]:
     def override_get_db() -> Iterator[Session]:
         db.info[BYPASS_KEY] = False
         reapply(db)
@@ -88,6 +114,7 @@ def client(db: Session) -> Iterator[TestClient]:
     # Redis (with Lua, which the limiter needs), fresh for every test.
     fake_limiter = RateLimiter(fakeredis.FakeRedis())
     app.dependency_overrides[get_rate_limiter] = lambda: fake_limiter
+    app.dependency_overrides[get_storage] = lambda: storage
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -102,6 +129,7 @@ def run_tasks(db: Session) -> Callable[[], list[Task]]:
         deps = TaskDeps(
             llm=app.dependency_overrides.get(get_llm, FakeLLM),
             embedder=FakeEmbedder,
+            storage=app.dependency_overrides[get_storage],
         )
         processed = []
         db.info[BYPASS_KEY] = False  # the worker runs under RLS, like requests
