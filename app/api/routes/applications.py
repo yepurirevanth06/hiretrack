@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
+from fastapi.responses import RedirectResponse
 
 from app.ai.embeddings import Embedder, get_embedder
 from app.api.deps import CurrentCandidate, CurrentRecruiter, CurrentUser, DbSession
@@ -15,6 +16,8 @@ from app.schemas.audit import AuditEventRead
 from app.schemas.matching import MatchExplanation, RankedApplicant
 from app.services.application_service import ApplicationService
 from app.services.matching_service import MatchingService
+from app.services.resume_upload_service import ResumeUploadService
+from app.storage import ObjectStorage, get_storage
 
 router = APIRouter(tags=["applications"])
 
@@ -84,6 +87,25 @@ def get_application(
     application_id: int, db: DbSession, user: CurrentUser
 ) -> Application:
     return ApplicationService(db).get_for_viewer(application_id, user)
+
+
+@router.get(
+    "/applications/{application_id}/resume/file",
+    status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    responses={**AUTH_ERRORS, **error(404, "Application not found or resume has no file")},
+)
+def download_application_resume(
+    application_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    storage: Annotated[ObjectStorage, Depends(get_storage)],
+) -> RedirectResponse:
+    """The resume a candidate applied with, for the recruiters of the job's
+    company (and the candidate). Redirects to a link that expires in 5 minutes.
+    Row-level security on applications backs up the access check."""
+    application = ApplicationService(db).get_for_viewer(application_id, user)
+    url = ResumeUploadService(db, storage).download_url(application.resume)
+    return RedirectResponse(url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
 
 
 @router.patch(

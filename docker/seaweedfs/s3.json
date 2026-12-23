@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "hiretrack",
+      "credentials": [
+        {
+          "accessKey": "hiretrack",
+          "secretKey": "hiretrack-local-secret"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

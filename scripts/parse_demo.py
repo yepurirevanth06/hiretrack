@@ -1,12 +1,15 @@
-"""Watch a resume go through the background queue, against a running API.
+"""Upload a resume the way a browser would, against a running API, storage
+and worker, and watch it get parsed.
 
     uv run python -m scripts.parse_demo                       # the sample resume
     uv run python -m scripts.parse_demo path/to/resume.pdf --uploads 5
 
-Signs in as a demo candidate (created on first run), uploads the resume and
-polls the task until it's done, printing how long the upload request took
-versus how long the parsing took. Start the API and a worker first:
+For each upload: ask the API for a presigned form, POST the file straight to
+object storage, ask the API to verify it (which queues parsing), poll the task,
+then fetch the download link. Also shows storage refusing a file over the
+limit. Start everything first:
 
+    docker compose up -d
     uv run fastapi run app/main.py
     uv run python -m app.worker
 """
@@ -33,21 +36,39 @@ def sign_in(api: httpx.Client) -> str:
     return response.json()["access_token"]
 
 
-def resume_id(api: httpx.Client, content: bytes) -> int:
-    digest = hashlib.sha256(content).hexdigest()
-    for resume in api.get("/me/resumes").json():
-        if resume["file_hash"] == digest:
-            return resume["id"]
-    response = api.post(
-        "/me/resumes",
-        json={
-            "name": "Parse demo",
-            "file_key": f"demo/{digest[:8]}.txt",
-            "file_hash": digest,
-        },
+def upload(api: httpx.Client, name: str, content: bytes, content_type: str) -> dict:
+    """The three steps of a direct-to-storage upload. Returns the completion."""
+    started = time.monotonic()
+    form = api.post(
+        "/me/resumes/uploads", json={"name": name, "content_type": content_type}
     )
-    response.raise_for_status()
-    return response.json()["id"]
+    form.raise_for_status()
+    resume, presigned = form.json()["resume"], form.json()["upload"]
+    asked = time.monotonic()
+    # Straight to storage, not to our API: a plain multipart form post.
+    stored = httpx.post(
+        presigned["url"],
+        data=presigned["fields"],
+        files={"file": (name, content, content_type)},
+    )
+    sent = time.monotonic()
+    if stored.status_code >= 300:
+        return {"error": f"storage said {stored.status_code}: {_s3_error(stored.text)}"}
+    done = api.post(f"/me/resumes/{resume['id']}/complete")
+    verified = time.monotonic()
+    if done.status_code != 200:
+        return {"error": f"complete said {done.status_code}: {done.text}"}
+    return {
+        **done.json(),
+        "timing": f"form {1000 * (asked - started):.0f} ms, "
+        f"to storage {1000 * (sent - asked):.0f} ms, "
+        f"verify {1000 * (verified - sent):.0f} ms",
+    }
+
+
+def _s3_error(xml: str) -> str:
+    start, end = xml.find("<Code>"), xml.find("</Code>")
+    return xml[start + 6 : end] if start >= 0 else xml[:80]
 
 
 def main() -> None:
@@ -61,25 +82,19 @@ def main() -> None:
     content_type = "application/pdf" if args.file.suffix == ".pdf" else "text/plain"
     with httpx.Client(base_url=args.api, timeout=30) as api:
         api.headers["Authorization"] = f"Bearer {sign_in(api)}"
-        rid = resume_id(api, content)
         for n in range(1, args.uploads + 1):
-            # A unique line each time, so the parse cache can't answer it.
-            body = (
-                content
-                if content_type == "application/pdf"
-                else content + f"\n#{time.time()}".encode()
-            )
-            started = time.monotonic()
-            response = api.post(
-                f"/me/resumes/{rid}/parse",
-                files={"file": (args.file.name, body, content_type)},
-            )
-            accepted = time.monotonic() - started
-            if response.status_code != 202:
-                print(f"upload {n}: HTTP {response.status_code} {response.text}")
+            # A unique line each time, so neither the duplicate check nor the
+            # parse cache can answer it.
+            body = content
+            if content_type == "text/plain":
+                body = content + f"\n#{time.time()}".encode()
+            result = upload(api, args.file.name, body, content_type)
+            if "error" in result:
+                print(f"upload {n}: {result['error']}")
                 continue
-            task = response.json()
-            last = None
+            resume, task = result["resume"], result["parse_task"]
+            print(f"upload {n}: resume {resume['id']} stored ({result['timing']})")
+            started, last = time.monotonic(), None
             while task["status"] not in ("succeeded", "dead"):
                 if (task["status"], task["attempts"]) != last:
                     last = (task["status"], task["attempts"])
@@ -88,12 +103,19 @@ def main() -> None:
                     )
                 time.sleep(0.2)
                 task = api.get(f"/tasks/{task['id']}").json()
-            done = time.monotonic() - started
             print(
-                f"upload {n}: answered in {accepted * 1000:.0f} ms, "
-                f"{task['status']} after {done:.1f} s and {task['attempts']} attempt(s)"
+                f"  parsed: {task['status']} after {time.monotonic() - started:.1f} s"
                 + (f": {task['last_error']}" if task["status"] == "dead" else "")
             )
+            link = api.get(f"/me/resumes/{resume['id']}/file", follow_redirects=False)
+            file = httpx.get(link.headers["location"])
+            print(
+                f"  download link works: {file.status_code}, {len(file.content)} bytes, "
+                f"same file: {hashlib.sha256(file.content).hexdigest() == resume['file_hash']}"
+            )
+
+        too_big = upload(api, "huge.txt", b"x" * (3 * 1024 * 1024), "text/plain")
+        print(f"a 3 MB file: {too_big.get('error', 'accepted?!')}")
 
 
 if __name__ == "__main__":

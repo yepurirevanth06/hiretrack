@@ -22,6 +22,7 @@ from app.core.exceptions import AppError, OverloadedError, RateLimitedError
 from app.core.middleware import ConcurrencyLimit, add_security_headers
 from app.db.capacity import check_connection_budget
 from app.db.session import engine
+from app.storage import ensure_bucket_once
 
 RETRY_AFTER_SECONDS = 2
 TOO_MANY_CONNECTIONS = "53300"  # Postgres: "sorry, too many clients already"
@@ -37,6 +38,7 @@ OVERLOADED_BODY = {
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Runs in every worker: warns if all the workers' pools can't fit in Postgres.
     check_connection_budget(engine)
+    ensure_bucket_once()
     yield
 
 

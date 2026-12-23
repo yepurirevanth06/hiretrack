@@ -136,3 +136,17 @@ classic list doesn't cover.
 
 **Gaps**
 - No overall daily spending cap across all users.
+
+## File uploads (Day 22)
+
+**In place**
+- Files go from the browser straight to private object storage with a presigned POST that storage enforces: one server-chosen key under the candidate's prefix, the declared content type, 1 byte to 2 MB, valid 10 minutes. The client never names a storage location, so it can't overwrite another file.
+- Nothing about an upload is trusted until the API reads it back: the content must match its type (magic bytes for PDF, UTF-8 without binary for text), be readable, and its SHA-256 is computed by the server. Rejected files are deleted.
+- Downloads are presigned GETs that expire in 5 minutes and force `Content-Disposition: attachment`, so a disguised HTML or SVG file can't run in the browser. Filenames are sanitized before they go into the header.
+- Download access follows the data: the candidate, or recruiters of a company the candidate applied to (with row-level security on `applications` underneath).
+- Resumes registered by the deprecated metadata-only endpoint, whose keys came from the client, are never downloadable (`test_a_client_chosen_key_never_becomes_a_download_link`).
+
+**Gaps**
+- No malware scanning; production would scan uploads (for example with ClamAV) before parsing or serving them.
+- Deleting a resume is a soft delete and keeps its file; a retention job should remove files of deleted resumes.
+- Presigned links can be shared while they're valid; 5 minutes keeps that window short.

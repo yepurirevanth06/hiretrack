@@ -23,6 +23,17 @@ class Settings(BaseSettings):
     db_pool_timeout: float = 5.0
     # Redis cache (Day 18). If Redis is down the API still works, just slower.
     redis_url: str = "redis://localhost:6379/0"
+
+    # Object storage for resume files (Day 22): any S3-compatible store.
+    # Locally SeaweedFS from docker-compose; for AWS S3 leave the endpoint empty.
+    s3_endpoint_url: str | None = "http://localhost:8333"
+    s3_public_endpoint_url: str | None = None  # if browsers reach it elsewhere
+    s3_access_key: str = "hiretrack"
+    s3_secret_key: str = "hiretrack-local-secret"
+    s3_region: str = "us-east-1"
+    s3_bucket: str = "hiretrack-resumes"
+    upload_url_seconds: int = 600  # how long an upload form stays valid
+    download_url_seconds: int = 300  # how long a download link stays valid
     cache_enabled: bool = True
     cache_ttl_seconds: int = 30  # job lists and job pages
     embedding_cache_ttl_seconds: int = 86_400  # a query's vector never changes

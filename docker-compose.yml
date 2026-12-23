@@ -28,5 +28,24 @@ services:
       interval: 5s
       retries: 5
 
+  # S3-compatible object storage for resume files (Day 22). SeaweedFS, since
+  # MinIO's community edition was archived in 2026. The same code talks to AWS
+  # S3 in production. Pin a release tag instead of latest outside local dev.
+  storage:
+    image: chrislusf/seaweedfs:latest
+    container_name: hiretrack-storage
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-master.volumeSizeLimitMB=1024"]
+    ports:
+      - "8333:8333"
+    volumes:
+      - storage-data:/data
+      # Local development credentials only (they match app/core/config.py).
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8333/healthz" ]
+      interval: 5s
+      retries: 10
+
 volumes:
   pgdata:
+  storage-data:

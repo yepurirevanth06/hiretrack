@@ -190,6 +190,39 @@ with a working key started. Before, that outage was a 503 the user had to
 retry by hand. `uv run python -m scripts.parse_demo` shows the timing against
 a running API and worker.
 
+## File uploads
+
+Resume files go straight from the browser to S3-compatible object storage
+(SeaweedFS locally, since MinIO's community edition was archived in 2026; AWS
+S3 in production, by changing settings only). They never pass through the
+API, so a slow upload doesn't hold an API worker.
+
+1. `POST /me/resumes/uploads` creates a pending resume and returns a
+   **presigned POST**: a signed form, valid 10 minutes, that storage itself
+   enforces. It allows exactly one key (random, chosen by the server under the
+   candidate's prefix), exactly the declared content type, and 1 byte to 2 MB.
+   Tested against SeaweedFS: a bigger file gets `EntityTooLarge`, another key
+   or type gets `AccessDenied`.
+2. The browser posts the file to storage.
+3. `POST /me/resumes/{id}/complete`: the API reads the object back and
+   **verifies it instead of trusting the client**: the content matches its type
+   (a "PDF" must start with `%PDF-`, text must be UTF-8 with no binary), it's
+   readable, and the server computes the SHA-256 itself. Rejected files are
+   deleted. A file already in the library returns 409 with the existing
+   resume. Then parsing is queued; the worker reads the file from storage, so
+   no resume text sits in the task queue. Repeating the call returns the same
+   task.
+
+Downloads (`GET /me/resumes/{id}/file`, and `GET /applications/{id}/resume/file`
+for the job's recruiters) redirect to a presigned GET that expires in 5
+minutes and forces `Content-Disposition: attachment`, so an uploaded file is
+never rendered inline. The bucket stays private. Resumes registered through
+the old metadata-only endpoint (now deprecated) can't be downloaded: their key
+came from the client, and handing out a link for a client-chosen key could
+expose someone else's file. A test proves that attack fails.
+`python -m app.worker cleanup-uploads` removes uploads started a day ago and
+never completed.
+
 ## Running locally
 
 Requirements: Docker and [uv](https://docs.astral.sh/uv/).
@@ -201,6 +234,7 @@ uv sync
 uv run alembic upgrade head
 uv run fastapi dev app/main.py
 uv run python -m app.worker        # in a second terminal: background tasks
+uv run python -m scripts.parse_demo   # uploads a resume through storage, end to end
 ```
 
 API docs: http://localhost:8000/docs
@@ -212,7 +246,7 @@ docker compose exec db psql -U hiretrack -d hiretrack -c "CREATE DATABASE hiretr
 uv run pytest --cov=app
 ```
 
-320 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
+344 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
 
 ## Roadmap
 
@@ -220,6 +254,6 @@ uv run pytest --cov=app
 - [x] Stage 2: Security: authentication, authorization, multi-tenancy, refresh token rotation, audit log, row-level security, CORS, security headers
 - [x] Stage 3: AI: resume parsing with Claude, semantic search with pgvector, candidate matching, prompt injection defenses, evals
 - [x] Stage 4: Performance under load: load testing, deadlock and overload fixes, Redis caching, rate limiting, multiple workers ([write-up](docs/performance.md))
-- [ ] Stage 5: Background jobs, file uploads and notifications (in progress). Done: Postgres job queue with retries, leases and dead letters for resume parsing
+- [ ] Stage 5: Background jobs, file uploads and notifications (in progress). Done: Postgres job queue with retries, leases and dead letters; direct-to-storage uploads with presigned URLs
 - [ ] Stage 6: Observability, microservices and event streaming
 - [ ] Stage 7: Scaling and cloud deployment
