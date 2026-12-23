@@ -1,0 +1,1 @@
+New applicant for {{ job_title }}: {{ candidate_name }}

@@ -1,0 +1,8 @@
+Hi {{ candidate_name }},
+
+Your application for {{ job_title }} at {{ company_name }} has moved to: {{ status_label }}.
+
+See it here: {{ base_url }}/applications/{{ application_id }}
+
+You're getting this because you applied through HireTrack.
+Stop these emails: {{ unsubscribe_url }}

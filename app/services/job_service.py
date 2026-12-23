@@ -5,6 +5,7 @@ from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.pagination import decode_cursor, encode_cursor
 from app.models import Job, User
 from app.models.enums import JobStatus
+from app.notifications import service as notifications
 from app.repositories.application_repository import ApplicationRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.company_repository import CompanyRepository
@@ -117,6 +118,7 @@ class JobService:
                 for application_id in rejected_ids
             ]
         )
+        notifications.applications_rejected(self.db, rejected_ids)
         self.db.commit()
         self.db.refresh(job)
         return job, len(rejected_ids)

@@ -1,0 +1,1 @@
+Your application for {{ job_title }} at {{ company_name }}: {{ status_label }}

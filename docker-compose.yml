@@ -46,6 +46,16 @@ services:
       interval: 5s
       retries: 10
 
+  # A fake mail server for local development (Day 23): it accepts every email
+  # the app sends over SMTP and shows them at http://localhost:8025. Nothing
+  # is delivered to real addresses.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: hiretrack-mailpit
+    ports:
+      - "1025:1025"  # SMTP
+      - "8025:8025"  # web inbox
+
 volumes:
   pgdata:
   storage-data:

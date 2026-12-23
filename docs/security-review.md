@@ -150,3 +150,15 @@ classic list doesn't cover.
 - No malware scanning; production would scan uploads (for example with ClamAV) before parsing or serving them.
 - Deleting a resume is a soft delete and keeps its file; a retention job should remove files of deleted resumes.
 - Presigned links can be shared while they're valid; 5 minutes keeps that window short.
+
+## Notifications (Day 23)
+
+**In place**
+- Email templates autoescape HTML, so text written by other users (job titles, names) can't add links or markup to an email; header values have line breaks removed, so they can't add headers such as `Bcc:`.
+- Unsubscribe links are signed with HMAC-SHA256 under a key derived from the app secret and checked with a constant-time comparison; a link can't be altered to unsubscribe someone else.
+- The unsubscribe link's GET only shows a button; the state change needs a POST, so link scanners and prefetchers can't unsubscribe anyone.
+- Emails are queued per notification and re-check the user's preferences and active status before sending.
+
+**Gaps**
+- No SPF, DKIM or DMARC setup yet: those are DNS records for the sending domain, set up with the email provider at deployment (Stage 7).
+- Bounces and complaints from the provider aren't fed back yet; addresses that keep bouncing should stop receiving email.

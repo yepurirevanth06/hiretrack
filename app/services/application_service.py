@@ -10,6 +10,7 @@ from app.core.exceptions import (
 from app.models import Application, AuditEvent, User
 from app.models.enums import ApplicationStatus, JobStatus, UserRole
 from app.models.resume import UploadStatus
+from app.notifications import service as notifications
 from app.repositories.application_repository import ApplicationRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.job_repository import JobRepository
@@ -55,6 +56,7 @@ class ApplicationService:
                 entity_id=application.id,
                 details={"to": ApplicationStatus.APPLIED.value},
             )
+            notifications.application_created(self.db, application)
             self.db.commit()
         except IntegrityError as exc:
             self.db.rollback()
@@ -104,7 +106,9 @@ class ApplicationService:
             entity_id=application.id,
             details={"from": old_status.value, "to": new_status.value},
         )
-        self.db.commit()  # the status change and its audit row commit together
+        notifications.status_changed(self.db, application)
+        # The status change, its audit row and its notification commit together.
+        self.db.commit()
         self.db.refresh(application)
         return application
 

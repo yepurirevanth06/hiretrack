@@ -15,6 +15,7 @@ from app.api.routes import (
     health,
     jobs,
     me,
+    notifications,
     tasks,
 )
 from app.core.config import settings
@@ -125,3 +126,4 @@ app.include_router(candidates.router)
 app.include_router(applications.router)
 app.include_router(me.router)
 app.include_router(tasks.router)
+app.include_router(notifications.router)

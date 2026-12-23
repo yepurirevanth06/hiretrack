@@ -223,6 +223,44 @@ expose someone else's file. A test proves that attack fails.
 `python -m app.worker cleanup-uploads` removes uploads started a day ago and
 never completed.
 
+## Notifications
+
+Recruiters are told when someone applies; candidates when their application
+moves (including the rejections a closed job causes). Every notification lands
+in an in-app inbox (`GET /me/notifications`) and is emailed unless the user
+turned that kind off (`PUT /me/notification-preferences`).
+
+- **Created with the change, sent later:** the notification and its email task
+  are inserted in the same transaction as the status change, so a rolled-back
+  change notifies nobody and a committed one can't lose its email. Closing a
+  job with 500 applicants queues 500 emails instead of sending them while the
+  recruiter waits.
+- **One notification per event:** a unique `(user, dedupe_key)` such as
+  `application:12:status:interview`, inserted with `ON CONFLICT DO NOTHING`.
+- **At-least-once email, honestly:** SMTP can't be made idempotent, so a worker
+  that sends and crashes before recording it will send again on retry. Each
+  attempt is recorded first (`sending`), retries reuse the same `Message-ID`,
+  and a resend after an unfinished attempt is logged. Mail server answers are
+  sorted by SMTP code: 4xx and connection errors retry with backoff, 5xx and
+  refused recipients fail for good.
+- **Unsubscribe without signing in:** every email has a link signed with
+  HMAC-SHA256 (changing the user or kind in it breaks the signature) and RFC
+  8058 one-click headers (`List-Unsubscribe`, `List-Unsubscribe-Post`), which
+  Gmail and Yahoo require. The link opens a page with a button; only a POST
+  unsubscribes, because mail security scanners open every link in an email.
+  Preferences are checked again at send time, so unsubscribing stops emails
+  already queued.
+- **Other people's text can't inject anything:** HTML templates autoescape
+  (a job title containing a link arrives as text), and line breaks are removed
+  from headers (a name can't add a `Bcc:`).
+
+Locally, emails go to Mailpit (in docker-compose; inbox at
+http://localhost:8025). `uv run python -m scripts.notify_demo` runs the whole
+flow. Running it against a real SMTP server caught a bug the unit tests
+couldn't: Python's email library RFC 2047-encoded the long `List-Unsubscribe`
+URL, which mail apps don't recognize. Headers now fold at SMTP's 998-character
+limit, and a test checks the raw bytes.
+
 ## Running locally
 
 Requirements: Docker and [uv](https://docs.astral.sh/uv/).
@@ -235,6 +273,7 @@ uv run alembic upgrade head
 uv run fastapi dev app/main.py
 uv run python -m app.worker        # in a second terminal: background tasks
 uv run python -m scripts.parse_demo   # uploads a resume through storage, end to end
+uv run python -m scripts.notify_demo  # emails, then open http://localhost:8025
 ```
 
 API docs: http://localhost:8000/docs
@@ -246,7 +285,7 @@ docker compose exec db psql -U hiretrack -d hiretrack -c "CREATE DATABASE hiretr
 uv run pytest --cov=app
 ```
 
-344 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
+377 unit and integration tests run against an isolated PostgreSQL database. Each test runs inside a transaction that is rolled back afterwards, and anything a request doesn't commit is discarded, just like in production. CI runs linting, migrations, a migration drift check and the full test suite on every push and pull request.
 
 ## Roadmap
 
@@ -254,6 +293,6 @@ uv run pytest --cov=app
 - [x] Stage 2: Security: authentication, authorization, multi-tenancy, refresh token rotation, audit log, row-level security, CORS, security headers
 - [x] Stage 3: AI: resume parsing with Claude, semantic search with pgvector, candidate matching, prompt injection defenses, evals
 - [x] Stage 4: Performance under load: load testing, deadlock and overload fixes, Redis caching, rate limiting, multiple workers ([write-up](docs/performance.md))
-- [ ] Stage 5: Background jobs, file uploads and notifications (in progress). Done: Postgres job queue with retries, leases and dead letters; direct-to-storage uploads with presigned URLs
+- [ ] Stage 5: Background jobs, file uploads and notifications (in progress). Done: Postgres job queue with retries, leases and dead letters; direct-to-storage uploads with presigned URLs; email and in-app notifications with signed one-click unsubscribe
 - [ ] Stage 6: Observability, microservices and event streaming
 - [ ] Stage 7: Scaling and cloud deployment
